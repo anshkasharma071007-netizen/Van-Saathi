@@ -93,6 +93,7 @@ class Citizen(Base):
     login_email: Mapped[str | None] = mapped_column(String(254))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime)
     contact_phone: Mapped[str | None] = mapped_column(String(16))
+    wildlife_sos_enabled: Mapped[bool] = mapped_column(Boolean, server_default=false())
     location_label: Mapped[str | None] = mapped_column(String(250))
     alert_location_label: Mapped[str | None] = mapped_column(String(250))
     push_reports: Mapped[bool] = mapped_column(Boolean, server_default=false())
@@ -414,3 +415,35 @@ class CitizenProximityWarning(Base):
     citizen_id: Mapped[int] = mapped_column(ForeignKey("citizens.id", ondelete="CASCADE"), primary_key=True)
     incident_id: Mapped[int] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), primary_key=True)
     severity_rank: Mapped[int]
+
+
+class WildlifeSos(Base):
+    __tablename__ = "wildlife_sos"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending', 'acknowledged', 'resolved')", name="ck_wildlife_sos_status"),
+        Index("ix_wildlife_sos_queue", "jurisdiction_id", "status", "created_at"),
+        Index("ix_wildlife_sos_citizen_time", "citizen_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    reference_code: Mapped[str] = mapped_column(String(40), unique=True)
+    citizen_id: Mapped[int] = mapped_column(ForeignKey("citizens.id"))
+    citizen_name: Mapped[str] = mapped_column(String(120))
+    contact_phone: Mapped[str] = mapped_column(String(16))
+    lat: Mapped[float] = mapped_column(Float)
+    lon: Mapped[float] = mapped_column(Float)
+    accuracy_m: Mapped[float] = mapped_column(Float)
+    acquired_at: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    jurisdiction_id: Mapped[int | None] = mapped_column(ForeignKey("jurisdictions.id"))
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    acknowledged_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    acknowledged_by: Mapped[str | None] = mapped_column(String(120))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime)
+    acknowledgement_note: Mapped[str | None] = mapped_column(Text)
+    resolved_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    resolved_by: Mapped[str | None] = mapped_column(String(120))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    resolution_note: Mapped[str | None] = mapped_column(Text)
+
+    jurisdiction: Mapped[Jurisdiction | None] = relationship()

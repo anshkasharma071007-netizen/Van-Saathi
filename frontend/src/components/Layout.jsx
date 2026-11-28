@@ -2,13 +2,14 @@ import { useLanguage } from '../i18n'
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
-  BarChart3, Bell, ClipboardList, LayoutDashboard, Map, Menu, PawPrint, Radio, Settings, Shield, UserRound, X,
+  BarChart3, Bell, ClipboardList, LayoutDashboard, Map, Menu, PawPrint, Radio, Settings, Shield, ShieldAlert, UserRound, X,
 } from 'lucide-react'
 import api, { errorMessage } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { useApi } from '../hooks/useApi'
 import LanguageSwitcher from './LanguageSwitcher'
 import ThemeToggle from './ThemeToggle'
+import SosIndicator from './SosIndicator'
 import './operations.css'
 
 const SECTIONS = [
@@ -17,6 +18,7 @@ const SECTIONS = [
     { to: '/reports', label: 'Reports', icon: ClipboardList },
     { to: '/map', label: 'Map', icon: Map },
     { to: '/alerts', label: 'Alerts', icon: Bell },
+    { to: '/sos', label: 'Wildlife SOS', icon: ShieldAlert },
   ]],
   ['Intelligence', [
     { to: '/monitoring', label: 'Live Monitoring', icon: Radio },
@@ -164,6 +166,7 @@ export default function Layout({ children }) {
             <ClipboardList size={18} aria-hidden="true" />
             {unread != null && <span className="text-xs tabular-nums">{unread}</span>}
           </NavLink>
+          <SosIndicator key={user?.id} />
           <Notifications {...notifications} />
           <LanguageSwitcher />
           <ThemeToggle />

@@ -15,7 +15,7 @@ const hooks = registerHooks({
     return nextResolve(specifier === './nearby-alerts' ? './nearby-alerts.ts' : specifier, context);
   },
 });
-const { getCitizenReports, getCitizenEvidence, getNearbyAlerts } = await import('../services/api.ts');
+const { getCitizenReports, getCitizenEvidence, getNearbyAlerts, submitWildlifeSos, recoverSosReceipt } = await import('../services/api.ts');
 const { Platform } = await import('react-native');
 hooks.deregister();
 
@@ -136,4 +136,28 @@ test('nearby searches send the explicit radius without saving a preference first
     assert.deepEqual(await getNearbyAlerts(session().access, { source: 'saved' }, radius, 'distance', 0),
       { items: [], nextOffset: null });
   }
+});
+
+test('SOS submits only a request key and fresh GPS metadata and requires a server receipt', async (t) => {
+  const { access } = session();
+  const key = '22222222-2222-4222-8222-222222222222';
+  const fix = { lat: 27.21, lon: 77.31, accuracy_m: 15, acquired_at: '2026-11-28T12:00:00Z' };
+  const signal = new AbortController().signal;
+  const receipt = { reference_code: 'SOS-EXAMPLE', submitted_at: '2026-11-28T12:00:04Z' };
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, request) => {
+    assert.equal(request.headers.Authorization, 'Bearer test-token');
+    if (request.method === 'POST') {
+      assert.match(url, /\/api\/citizen\/sos$/);
+      assert.deepEqual(JSON.parse(request.body), { request_id: key, ...fix });
+    } else {
+      assert.ok(url.endsWith('/api/citizen/sos/receipts/' + key));
+    }
+    return Response.json(receipt);
+  });
+  assert.equal(await submitWildlifeSos(access, key, fix, signal), receipt.reference_code);
+  assert.equal(await recoverSosReceipt(access, key, signal), receipt.reference_code);
+  fetch.mock.mockImplementation(async () => Response.json({}, { status: 404 }));
+  assert.equal(await recoverSosReceipt(access, key, signal), null);
+  fetch.mock.mockImplementation(async () => Response.json({ reference_code: 'SOS-EXAMPLE' }));
+  await assert.rejects(submitWildlifeSos(access, key, fix, signal), { kind: 'invalid-response' });
 });

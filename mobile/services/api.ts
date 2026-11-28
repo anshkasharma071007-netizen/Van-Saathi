@@ -49,7 +49,7 @@ export type LocationInput = (Coordinates & { label?: string }) | { village_id: n
 export type PushPreferences = { reports: boolean; nearby: boolean; proximity: boolean; saved: boolean; foreground: boolean };
 export type ProximitySeverity = 'moderate' | 'high';
 export type CitizenProfile = { id: number; name: string; email: string | null; phone: string | null; emailVerified: boolean; location: SavedLocation | null;
-  savedAlertLocation: SavedLocation | null; alertRadiusKm: AlertRadius; push: PushPreferences };
+  savedAlertLocation: SavedLocation | null; alertRadiusKm: AlertRadius; push: PushPreferences; wildlifeSosEnabled: boolean };
 export type CitizenAccess = {
   token?: string;
   citizenId?: number;
@@ -250,6 +250,32 @@ export async function canSendProximityTest(access: CitizenAccess) {
 export async function sendProximityTest(access: CitizenAccess, installation: string, requestId: string, severity: ProximitySeverity) {
   await citizenRequest(access, '/push/test', jsonRequest('POST', { installation, request_id: requestId, severity }),
     { notFound: 'Enable notifications on this device first.' });
+}
+
+export type SosFix = Coordinates & { accuracy_m: number; acquired_at: string };
+
+export async function saveSosSettings(access: CitizenAccess, enabled: boolean, phone?: string) {
+  return parseProfile(await citizenRequest(access, '/sos/settings', jsonRequest('PUT', { enabled, phone })));
+}
+
+export async function recoverSosReceipt(access: CitizenAccess, requestId: string, signal: AbortSignal) {
+  try {
+    const { reference_code, submitted_at } = await citizenRequest(access, `/sos/receipts/${requestId}`, { signal },
+      { notFound: 'No SOS receipt was found.' });
+    if (!optionalDate(submitted_at)) throw invalidResponse();
+    return requiredText(reference_code);
+  } catch (error) {
+    if (error instanceof ApiError && error.kind === 'not-found') return null;
+    throw error;
+  }
+}
+
+export async function submitWildlifeSos(access: CitizenAccess, requestId: string, fix: SosFix, signal: AbortSignal) {
+  const { reference_code, submitted_at } = await citizenRequest(access, '/sos', {
+    ...jsonRequest('POST', { request_id: requestId, ...fix }), signal,
+  });
+  if (!optionalDate(submitted_at)) throw invalidResponse();
+  return requiredText(reference_code);
 }
 
 export async function getCitizenProfile(access: CitizenAccess, signal?: AbortSignal) {
@@ -469,6 +495,7 @@ function parseProfile(record: Record<string, unknown>): CitizenProfile {
   return { id, name: typeof name === 'string' ? name : '', phone: optionalText(phone) ?? null, emailVerified: record.email_verified === true, email: optionalText(email) ?? null, location: saved,
     savedAlertLocation: saved_alert_location === undefined ? saved : parseLocation(saved_alert_location),
     alertRadiusKm: isAlertRadius(alert_radius_km) ? alert_radius_km : 25,
+    wildlifeSosEnabled: record.wildlife_sos_enabled === true,
     push: parsePush({
       reports: record.push_reports, nearby: record.push_nearby, proximity: record.push_proximity,
       saved: record.push_proximity_saved, foreground: record.push_proximity_foreground,

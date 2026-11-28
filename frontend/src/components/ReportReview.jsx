@@ -9,6 +9,7 @@ import api, { errorMessage } from '../api/client'
 import { titleCase } from '../utils/format'
 import { ErrorBox, RiskBadge, StatusBadge } from './ui'
 import './report-review.css'
+import DownloadPdf from './DownloadPdf'
 
 export const analysisLabels = {
   no_photo: 'No photo',
@@ -407,6 +408,7 @@ export function ReportReview({ report, title, species, onClose, reload, canRevie
       <p className="report-review-submitted">{t('Submitted')} <time dateTime={report.created_at}>
         {date(report.created_at)}, {clockTime(report.created_at)}
       </time></p>
+      <DownloadPdf path={`/api/reports/${report.id}/pdf`} reference={report.reference_code} />
     </header>
     <div className="report-review-columns">
       <CitizenSubmission report={report} photo={photo} onOpen={setPreview} />

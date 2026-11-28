@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <service
+        android:name="expo.modules.wildlifesos.WildlifeSosTile"
+        android:exported="true"
+        android:icon="@drawable/ic_wildlife_sos"
+        android:label="@string/wildlife_sos_tile"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+    </service>
+    <activity
+        android:name="expo.modules.wildlifesos.SosEntryActivity"
+        android:exported="false"
+        android:excludeFromRecents="true"
+        android:theme="@android:style/Theme.NoDisplay" />
+  </application>
+</manifest>

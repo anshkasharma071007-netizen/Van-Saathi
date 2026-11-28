@@ -15,6 +15,7 @@ import Settings from './pages/Settings'
 import GuardPanel from './pages/GuardPanel'
 import Analytics from './pages/Analytics'
 import CommunityPortal from './pages/CommunityPortal'
+import WildlifeSos from './pages/WildlifeSos'
 
 function ProtectedLayout() {
   const { t } = useLanguage()
@@ -56,6 +57,7 @@ export default function App() {
         <Route path="/reports" element={<IncidentReports />} />
         <Route path="/dashboard" element={<Navigate to="/" replace />} />
         <Route path="/alerts" element={<IncidentAlerts />} />
+        <Route path="/sos" element={<WildlifeSos />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/risk" element={<RiskAlerts />} />
         <Route path="/guard" element={<GuardPanel />} />

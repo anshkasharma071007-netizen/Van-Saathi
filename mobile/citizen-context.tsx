@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
 import { ApiError, endCitizenSession, getCitizenProfile, updateAlertRadius, updateCitizenProfile, updateSavedAlertLocation,
-  savePushPreferences, verifyCitizen, type CitizenAccess, type CitizenProfile, type Coordinates, type LocationInput, type PushPreferences } from '@/services/api';
+  savePushPreferences, saveSosSettings, verifyCitizen, type CitizenAccess, type CitizenProfile, type Coordinates, type LocationInput, type PushPreferences } from '@/services/api';
 import type { AlertLocation, AlertRadius } from '@/services/nearby-alerts';
 import { clearDeviceNotifications } from '@/services/push-device';
 import { clearCitizenSubmissions, clearLegacyReferences } from '@/services/report-storage';
@@ -161,6 +161,13 @@ function useSession() {
     setSession(next);
   }
 
+  async function saveWildlifeSos(enabled: boolean, phone?: string) {
+    const active = current.current;
+    if (!active) return;
+    const profile = await saveSosSettings(active.access, enabled, phone);
+    applyLocationProfile(active.access, profile, false);
+  }
+
   async function savePush(preferences: PushPreferences) {
     const active = current.current;
     if (!active) return;
@@ -220,7 +227,7 @@ function useSession() {
     alertLocation: session?.alertLocation ?? null, gps: session?.gps, selectAlertLocation, savePush,
     alertRadius: session?.alertRadius ?? 25, saveAlertRadius, savingAlertRadius,
     loading, restoreError, retry: () => setAttempt((value) => value + 1),
-    logoutNotice, logoutPending, verify, save, saveLocation, signOut,
+    logoutNotice, logoutPending, verify, save, saveLocation, signOut, saveWildlifeSos,
   };
 }
 
