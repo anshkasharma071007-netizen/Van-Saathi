@@ -72,6 +72,9 @@ export default function MapView({
   jurisdiction,
   onSelectReport,
   selectedReportId,
+  onSelectPosition,
+  selectedPosition,
+  label,
 }) {
   const { t, term } = useLanguage()
   const containerRef = useRef(null)
@@ -420,13 +423,34 @@ export default function MapView({
     mapRef.current.setView([focus[0], focus[1]], focus[2] || 13, { animate: true })
   }, [focus, ready])
 
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !onSelectPosition) return
+    const pick = ({ latlng }) => {
+      const { lat, lng } = latlng.wrap()
+      onSelectPosition({ lat, lon: lng })
+    }
+    map.on('click', pick)
+    return () => map.off('click', pick)
+  }, [ready, onSelectPosition])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !ready || !selectedPosition) return
+    const marker = L.marker([selectedPosition.lat, selectedPosition.lon], {
+      icon: pinIcon('#14543a', true), interactive: false, keyboard: false,
+    }).addTo(map)
+    return () => marker.remove()
+  }, [ready, selectedPosition?.lat, selectedPosition?.lon])
+
   const speciesLegend = data?.detections?.length
     ? [...new Set(data.detections.map((item) => item.species))].slice(0, 6)
     : []
 
   return (
     <div className={`relative overflow-hidden rounded-2xl border border-control-line-3 bg-inset-3 ${className}`} style={{ height }}>
-      <div ref={containerRef} className="h-full w-full" />
+      <div ref={containerRef} role={label ? 'region' : undefined} aria-label={label}
+        className={onSelectPosition ? 'h-full w-full !cursor-crosshair' : 'h-full w-full'} />
       {!ready && (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-inset-5">
           <div className="flex items-center gap-2 text-[12px] font-medium text-success-8">

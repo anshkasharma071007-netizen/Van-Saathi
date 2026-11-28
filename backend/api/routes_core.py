@@ -2,13 +2,16 @@ from __future__ import annotations
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import logging
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ai_engine import detector as ai_detector
@@ -17,8 +20,8 @@ from geospatial.risk_analysis import build_risk_zones
 from geospatial.species import SPECIES_ORDER, species_meta
 
 from backend import config
-from backend.api.deps import get_optional_user, require_guard
-from backend.services.geography import authority_record, authority_scope
+from backend.api.deps import get_optional_user, require_guard, require_reviewer
+from backend.services.geography import assigned_ids, authority_record, authority_scope, jurisdiction_at, lock_routing
 from backend.services.media import discard_uncommitted, evidence_response, save_evidence
 from backend.api.utils import (
     alert_payload,
@@ -40,7 +43,8 @@ from backend.models import (
     Village,
     utcnow,
 )
-from backend.models.entities import CameraUpload
+from backend.models.entities import CameraUpload, Jurisdiction, is_demo_camera_code
+from backend.services.alerts import sync_alerts
 from backend.services.risk_service import get_settings, recalculate_all, rescore_detection
 from backend.services.serializers import (
     serialize_camera,
@@ -54,6 +58,14 @@ from backend.services.serializers import (
 from backend.services.tracking import rebuild_tracks
 
 router = APIRouter(prefix="/api", tags=["core"])
+logger = logging.getLogger(__name__)
+
+
+class CameraStationInput(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    jurisdiction_id: int | None = Field(default=None, gt=0)
 
 DISCLAIMER = (
     "All seeded observations are synthetic demonstration records. Annotated images are "
@@ -289,8 +301,37 @@ def list_cameras(db: Session = Depends(get_db), user: User = Depends(require_gua
             "offline": counts.get("offline", 0),
             "total": len(cameras),
         },
-        "note": "Camera locations are illustrative station positions in the demonstration landscape.",
+        "note": "The registry contains stations visible to the signed-in authority account.",
     }
+
+
+@router.post("/cameras", status_code=201)
+def register_camera(
+    station: CameraStationInput,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_reviewer),
+) -> dict:
+    lock_routing(db)
+    query = select(Jurisdiction).where(Jurisdiction.id == jurisdiction_at(db, station.lat, station.lon))
+    if user.role != "admin":
+        query = query.where(Jurisdiction.id.in_(assigned_ids(user)))
+    jurisdiction = db.scalar(query)
+    if jurisdiction is None:
+        raise HTTPException(403, "Choose a point inside a configured jurisdiction boundary."
+                            if user.role == "admin" else "Choose a point inside your assigned jurisdiction boundary.")
+    if station.jurisdiction_id is not None and jurisdiction.id != station.jurisdiction_id:
+        raise HTTPException(422, "Choose a point inside the selected jurisdiction boundary.")
+    camera = db.scalar(select(Camera).where(
+        Camera.name == station.name, Camera.lat == station.lat, Camera.lon == station.lon,
+    ).order_by(Camera.id).limit(1))
+    if camera is not None and is_demo_camera_code(camera.code):
+        raise HTTPException(409, "Choose a different name for the field camera station.")
+    if camera is None:
+        camera = Camera(code=f"ST-{uuid.uuid4().hex[:12].upper()}", name=station.name,
+                        zone=jurisdiction.name[:80], lat=station.lat, lon=station.lon, status="offline")
+        db.add(camera)
+    db.commit()
+    return serialize_camera(camera)
 
 
 @router.get("/villages")
@@ -486,6 +527,10 @@ def upload_media(
     if not content:
         raise HTTPException(400, "The uploaded file was empty.")
 
+    # Release the read transaction while the CPU analyses the file and storage
+    # handles the evidence. Recheck access before writing the resulting rows.
+    camera_id = camera.id
+    db.rollback()
     media_id = uuid.uuid4().hex
     filename = media_id + extensions[content_type]
     with TemporaryDirectory(prefix="fg-camera-") as scratch:
@@ -495,8 +540,11 @@ def upload_media(
             result = ai_detector.analyze_media(str(source), "video" if is_video else "image", upload_dir=scratch)
         except ai_detector.AIUnavailableError as exc:
             raise HTTPException(503, str(exc)) from exc
-        except (ValueError, OSError):
+        except ai_detector.UnreadableMediaError:
             raise HTTPException(400, "Could not read the uploaded media.") from None
+        except Exception:
+            logger.exception("Camera upload inference failed")
+            raise HTTPException(503, "Wildlife analysis failed. Retry or contact the server administrator.") from None
         annotation = result.get("annotated_path")
         annotated_rel = None
         original_rel = save_evidence(f"uploads/{filename}", content)
@@ -507,44 +555,56 @@ def upload_media(
                 discard_uncommitted(original_rel)
                 raise HTTPException(503, "Could not save the annotated evidence. Retry shortly.") from None
 
-    upload = CameraUpload(camera_id=camera.id, image_path=original_rel, annotated_path=annotated_rel)
-    db.add(upload)
     detections = result.get("detections", [])
     created: list[Detection] = []
     now = utcnow()
-    for index, item in enumerate(detections):
-        detected_at = now - timedelta(seconds=len(detections) - index - 1)
-        detection = Detection(
-            species=item["species"],
-            confidence=float(item["confidence"]),
-            species_confidence=item.get("species_confidence"),
-            detector_confidence=item.get("detector_confidence"),
-            detected_at=detected_at,
-            camera_id=camera.id,
-            camera_code=camera.code,
-            zone=camera.zone,
-            lat=camera.lat,
-            lon=camera.lon,
-            image_path=original_rel,
-            annotated_path=annotated_rel,
-            bbox=item.get("bbox"),
-            source_type="upload_video" if is_video else "upload_image",
-            is_simulated=False,
-            notes=(notes or "").strip() or None,
-        )
-        db.add(detection)
-        created.append(detection)
-    db.commit()
-
-    if created:
-        settings = get_settings(db)
-        rebuild_tracks(db)
-        recalculate_all(db, settings)
-        for detection in created:
-            db.refresh(detection)
-        from backend.services.alerts import sync_alerts
-
-        sync_alerts(db, settings, days=7)
+    committing = False
+    try:
+        lock_routing(db)
+        camera = authority_record(db, user, Camera, camera_id)
+        upload = CameraUpload(camera_id=camera.id, image_path=original_rel, annotated_path=annotated_rel)
+        db.add(upload)
+        for index, item in enumerate(detections):
+            detection = Detection(
+                species=item["species"],
+                confidence=float(item["confidence"]),
+                species_confidence=item.get("species_confidence"),
+                detector_confidence=item.get("detector_confidence"),
+                detected_at=now - timedelta(seconds=len(detections) - index - 1),
+                camera_id=camera.id,
+                camera_code=camera.code,
+                zone=camera.zone,
+                lat=camera.lat,
+                lon=camera.lon,
+                image_path=original_rel,
+                annotated_path=annotated_rel,
+                bbox=item.get("bbox"),
+                source_type="upload_video" if is_video else "upload_image",
+                is_simulated=is_demo_camera_code(camera.code),
+                notes=(notes or "").strip() or None,
+            )
+            db.add(detection)
+            created.append(detection)
+        db.flush()
+        if created:
+            settings = get_settings(db)
+            rebuild_tracks(db, commit=False)
+            recalculate_all(db, settings, commit=False)
+            sync_alerts(db, settings, days=7, commit=False)
+        committing = True
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        # A lost connection during COMMIT can leave a committed row. Keep its
+        # evidence when PostgreSQL may have committed but could not acknowledge.
+        if not (committing and isinstance(exc, SQLAlchemyError) and getattr(exc, "connection_invalidated", False)):
+            discard_uncommitted(original_rel)
+            if annotated_rel:
+                discard_uncommitted(annotated_rel)
+        if isinstance(exc, HTTPException):
+            raise
+        logger.exception("Could not persist camera analysis")
+        raise HTTPException(503, "Camera analysis results could not be saved. Contact the server administrator.") from None
 
     return {
         "analysis": {
@@ -554,6 +614,7 @@ def upload_media(
             "elapsed_seconds": result.get("elapsed_seconds"),
             "warnings": result.get("warnings", []),
             "frame_samples": result.get("frame_samples"),
+            "annotated_frame": result.get("annotated_frame"),
             "annotated_url": f"/api/camera-uploads/{upload.id}/evidence/annotated" if annotated_rel else None,
             "original_url": f"/api/camera-uploads/{upload.id}/evidence/original",
         },

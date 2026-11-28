@@ -234,6 +234,14 @@ The runtime role retains read-only Alembic metadata access. Apply [revision `001
 
 Citizen originals, camera uploads and generated camera annotations are stored under opaque keys. FastAPI checks ownership or jurisdiction on each download and refuses uploads to a public bucket. The analysis worker stages remote inputs in temporary files. Existing local references remain readable on hosts with the original private uploads. Keep the existing private volume for those records until they are copied and verified separately. Leave `MEDIA_STORAGE=local` for filesystem development.
 
+The following command provisions two labeled Live Monitoring demonstration stations in each existing Greater Noida and Mohan – Corbett Range jurisdiction.
+
+```sh
+FOREST_GUARD_DB_MODE=cloud .venv/bin/python -m tools.provision_demo_cameras
+```
+
+The command derives coordinates from the stored PostGIS polygons and reuses existing stations on repeated runs. Uploads at these stations use real inference and are recorded as demonstrations without publishing alerts.
+
 ### Jurisdictions and nearby alerts
 
 In authority **Settings**, add a GeoJSON Polygon or MultiPolygon in longitude/latitude order, create a range officer or forest guard, and select their jurisdictions. Lower priority numbers win overlaps. Identical priorities use the older jurisdiction ID. New reports use the incident GPS location, or the selected report village center. Creating a boundary also routes existing unassigned reports that it covers. Saved assignments stay attached to their reports. Central administrators can open **Reports → Central review queue** for pending reports outside configured boundaries.

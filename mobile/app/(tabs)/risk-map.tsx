@@ -15,7 +15,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { Surface } from '@/components/Surface';
 import { useAppActive } from '@/hooks/useAppActive';
 import { usePublicData } from '@/hooks/usePublicData';
-import { getAllNearbyAlerts } from '@/services/api';
+import { getAllNearbyAlerts, getCitizenWarning } from '@/services/api';
 import { radius, sizing, spacing, typeScale, useTheme } from '@/theme';
 
 const levels = {
@@ -35,21 +35,32 @@ export default function RiskMapScreen() {
   const [selection, setSelection] = useState<number[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const { alert } = useLocalSearchParams<{ alert?: string }>();
+  const { alert, warning } = useLocalSearchParams<{ alert?: string; warning?: string }>();
+  const warningId = Number(warning);
+  const showWarning = Number.isSafeInteger(warningId) && warningId > 0;
+  const fetchWarning = useCallback((signal: AbortSignal) => getCitizenWarning(access, warningId, signal), [access, warningId]);
+  const warningResource = usePublicData(fetchWarning, focused && active && showWarning, 15000);
+  const warningUnavailable = warningResource.refreshError === 'That wildlife warning is no longer active.';
+  const mapWarning = showWarning && !warningUnavailable && warningResource.state.kind === 'ready'
+    ? warningResource.state.data : undefined;
   useEffect(() => {
     if (focused && alert && /^\d+$/.test(alert)) {
       setSelection([Number(alert)]);
-      router.setParams({ alert: '' });
+      router.setParams({ alert: '', warning: '' });
     }
   }, [alert, focused]);
 
   const location = alertLocation?.source === 'saved' ? profile?.savedAlertLocation : alertLocation;
-  const center = useMemo(() => location ? { lat: location.lat, lon: location.lon } : null, [location]);
+  const warningCenter = mapWarning?.approximateLocations[0];
+  const center = useMemo(() => warningCenter ?? (location ? { lat: location.lat, lon: location.lon } : null),
+    [location, warningCenter]);
   const fetchAlerts = useCallback((signal: AbortSignal) => alertLocation
     ? getAllNearbyAlerts(access, alertLocation, alertRadius, 'time', signal) : Promise.resolve([]),
   [access, alertLocation, alertRadius]);
   const { state, reload, refreshing, refreshError } = usePublicData(fetchAlerts, focused && active && Boolean(center), 15000);
-  const alerts = state.kind === 'ready' ? state.data : undefined;
+  const nearby = state.kind === 'ready' ? state.data : undefined;
+  const alerts = useMemo(() => mapWarning
+    ? [mapWarning, ...(nearby ?? []).filter(item => item.id !== mapWarning.id)] : nearby, [mapWarning, nearby]);
   const zones = useMemo(() => {
     const result: RiskZone[] = [];
     for (const alert of [...(alerts ?? [])].sort((a, b) => (levelFor(b.severity)?.rank ?? -1) - (levelFor(a.severity)?.rank ?? -1))) {
@@ -76,14 +87,22 @@ export default function RiskMapScreen() {
     <IconAction icon={Info} tone="header" label={t('Map legend and privacy')} onPress={() => setShowInfo(true)} />
   } />}>
     <View style={styles.layout}>
-      <AlertSearchControls onChange={() => setSelection([])} />
+      <AlertSearchControls onChange={() => {
+        setSelection([]);
+        if (showWarning) router.setParams({ warning: '' });
+      }} />
+      {showWarning && (warningResource.state.kind === 'error' || warningResource.state.kind === 'unavailable' || warningUnavailable) && <Feedback title={t('Could not load wildlife warning')}
+        detail={'message' in warningResource.state ? warningResource.state.message : warningResource.refreshError} kind="error" retry={warningResource.reload} />}
       {!scene && <Feedback title={t('Choose a map location')} detail={t('Use your GPS, search for an address or drop a pin.')} />}
       {scene && <>
         <View style={styles.map}>
           <RiskMapSurface fill scene={scene} onSelect={select} />
           <View style={styles.mapActions} pointerEvents="box-none">
             <Surface style={styles.controlSurface}><IconAction icon={LocateFixed} label={t('Recenter map')} onPress={() => setRecenter(value => value + 1)} /></Surface>
-            <Surface style={styles.controlSurface}><IconAction icon={RefreshCw} label={t('Refresh risk map')} onPress={reload} loading={refreshing} /></Surface>
+            <Surface style={styles.controlSurface}><IconAction icon={RefreshCw} label={t('Refresh risk map')} onPress={() => {
+              reload();
+              if (showWarning) warningResource.reload();
+            }} loading={refreshing || warningResource.refreshing} /></Surface>
           </View>
         </View>
         <Surface style={styles.panel}>

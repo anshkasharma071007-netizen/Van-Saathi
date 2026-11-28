@@ -52,6 +52,20 @@ BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "Forest Guard AI").strip()
 CITIZEN_OTP_SECRET = os.getenv("CITIZEN_OTP_SECRET", "").strip()
 GEOAPIFY_API_KEY = os.getenv("GEOAPIFY_API_KEY", "").strip()
 EXPO_PUSH_ENABLED = os.getenv("EXPO_PUSH_ENABLED", "").strip().lower() == "true"
+
+
+def _proximity_radius(name: str, default: str) -> float:
+    value = float(os.getenv(name, default))
+    if not 0 < value <= 25:
+        raise RuntimeError(f"{name} must be greater than zero and at most 25 km.")
+    return value
+
+
+PROXIMITY_MODERATE_RADIUS_KM = _proximity_radius("PROXIMITY_MODERATE_RADIUS_KM", "2")
+PROXIMITY_HIGH_RADIUS_KM = _proximity_radius("PROXIMITY_HIGH_RADIUS_KM", "5")
+if PROXIMITY_HIGH_RADIUS_KM < PROXIMITY_MODERATE_RADIUS_KM:
+    raise RuntimeError("The high-risk proximity radius must cover at least the moderate-risk radius.")
+PROXIMITY_TEST_EMAIL = os.getenv("PROXIMITY_TEST_EMAIL", "").strip().lower()
 EXPO_PUSH_ACCESS_TOKEN = os.getenv("EXPO_PUSH_ACCESS_TOKEN", "").strip()
 AUTHORITY_DEMO_ACCOUNTS_ENABLED = os.getenv("AUTHORITY_DEMO_ACCOUNTS_ENABLED", "false").strip().lower() == "true"
 CORS_ORIGINS = [origin.strip() for origin in os.getenv(

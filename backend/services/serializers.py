@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from backend import config
 from backend.models import Alert, Camera, Detection, Guard, Incident, SightingReport, Track, Village
+from backend.models.entities import is_demo_camera_code
 from backend.services.incident_lifecycle import lifecycle_status
 from backend.services.villages import is_demo_village, village_center
 
@@ -74,6 +75,7 @@ def serialize_camera(camera: Camera, *, public: bool = False) -> dict:
         "name": camera.name,
         "zone": camera.zone,
         "status": camera.status,
+        "is_demo": is_demo_camera_code(camera.code),
         "last_seen": iso(camera.last_seen),
         "installed_on": iso(camera.installed_on),
     }

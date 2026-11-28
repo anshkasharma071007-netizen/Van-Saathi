@@ -37,6 +37,8 @@ class AlertResolveRequest(BaseModel):
 
 
 class IncidentUpdateRequest(BaseModel):
+    risk_level: Literal["moderate", "high"] | None = None
+    risk_reason: str | None = Field(default=None, max_length=1000)
     status: Literal["open", "verified", "resolved", "dismissed"] | None = None
     verified: bool | None = None
     note: str | None = Field(default=None, max_length=1000)

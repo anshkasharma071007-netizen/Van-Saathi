@@ -3,10 +3,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend import config
-from backend.models import Alert, AlertEvent, Incident, SightingReport, User, utcnow
+from backend.models import Alert, AlertEvent, Incident, SightingReport, User, Village, utcnow
 from backend.models.entities import CitizenNotification
-from backend.services.alerts import maybe_create_alert
-from backend.services.citizen_push import queue_report
+from backend.services.alerts import maybe_create_alert, public_summary
+from backend.services.citizen_push import queue_nearby, queue_proximity, queue_report
 from backend.services.risk_service import get_settings, score_report_incident
 from geospatial.species import REPORT_ANIMALS, SPECIES_ORDER, normalize_report_animal
 from geospatial.mapping import valid_coordinates
@@ -129,9 +129,47 @@ def review_report(db: Session, report: SightingReport, status: str, note: str | 
         "citizen_note": shared_note or None, "reviewer_name": user.name, "at": now.isoformat() + "Z",
     }]
     report.status = status
+    if status == "verified" and alert is not None:
+        db.flush()
+        queue_nearby(db, alert, incident)
     if status in {"verified", "rejected"}:
         notify_citizen(db, report, "approved" if status == "verified" else "rejected", now)
     return True
+
+
+def escalate_incident(db: Session, incident: Incident, user: User, severity: str, reason: str | None) -> None:
+    levels = {"low": 0, "moderate": 1, "high": 2}
+    if user.role != "admin":
+        raise HTTPException(403, "Only an administrator can escalate an incident.")
+    alert = db.scalar(select(Alert).where(Alert.incident_id == incident.id).with_for_update())
+    if (not incident.verified or incident.status != "verified" or not incident.is_public
+            or not alert or alert.status not in ACTIVE_ALERTS or incident.severity not in levels):
+        raise HTTPException(409, "Only active verified public incidents can be escalated.")
+    if severity == incident.severity:
+        return
+    if levels[severity] < levels[incident.severity]:
+        raise HTTPException(409, "Choose a higher risk level.")
+    reason = (reason or "").strip()
+    if not reason or "\x00" in reason:
+        raise HTTPException(400, "Enter a risk assessment reason.")
+    now = utcnow()
+
+    names = list(db.scalars(select(Village.name).where(Village.id.in_(alert.village_ids or []))))
+    original = incident.report_risk or {}
+    score = max(alert.score, get_settings(db).thresholds[severity])
+    incident.report_risk = {
+        **original, "score": score, "level": severity, "basis": "override", "basis_label": "Manual override",
+        "assessment_method": "override", "assessment_reason": reason, "reason": reason,
+        "assessed_by": user.name, "assessed_by_id": user.id, "assessed_at": now.isoformat() + "Z",
+        "original_assessment": incident.report_risk,
+    }
+    incident.severity = alert.severity = severity
+    alert.score, alert.risk_basis, alert.reason = score, "override", reason
+    alert.priority_rank = {"moderate": 3, "high": 2}[severity]
+    alert.public_summary = public_summary(alert.species, severity, names)
+    db.add(AlertEvent(alert_id=alert.id, kind="escalated", note=reason, actor=user.name, created_at=now))
+    db.flush()
+    queue_proximity(db, alert, incident, now)
 
 
 def close_alert(db: Session, alert: Alert, note: str, actor: str, at) -> None:

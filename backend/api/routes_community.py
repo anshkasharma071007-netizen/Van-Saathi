@@ -24,7 +24,8 @@ from backend.api.utils import now_iso, public_area_label
 from backend.database.session import get_db
 from backend.models import Alert, Incident, SightingReport, Village, utcnow
 from backend.models.entities import Citizen, CitizenNotification
-from backend.services.geography import jurisdiction_at, lock_routing, postgis
+from backend.services.proximity import public_incident_alerts, VILLAGE_UNCERTAINTY_M
+from backend.services.geography import geographic_point, jurisdiction_at, lock_routing, postgis
 from backend.services.media import evidence_response, save_evidence
 from backend.services.alerts import public_summary
 from backend.services.incident_lifecycle import ACTIVE_ALERTS, lifecycle_status
@@ -175,7 +176,7 @@ def nearby_alerts(
     query = _active_public_alerts()
     if db.get_bind().dialect.name == "postgresql":
         spatial = postgis(db)
-        origin = spatial.ST_GeogFromText(f"SRID=4326;POINT({lon} {lat})")
+        origin = geographic_point(spatial, lat, lon)
         point = literal_column("alerts.public_point")
         distance = spatial.ST_Distance(point, origin)
         nearby = spatial.ST_DWithin(point, origin, radius_km * 1000)
@@ -195,6 +196,19 @@ def nearby_alerts(
         ],
         "radius_km": radius_km,
         "next_offset": offset + limit if len(matches) > limit else None,
+    }
+
+
+@citizen_router.get("/warnings/{alert_id}")
+def citizen_warning(alert_id: int, citizen: Citizen = Depends(onboarded_citizen), db: Session = Depends(get_db)):
+    match = db.execute(public_incident_alerts().where(Alert.id == alert_id)).first()
+    if not match or not valid_coordinates(match[0].public_lat, match[0].public_lon):
+        raise HTTPException(404, "That wildlife warning is no longer active.")
+    alert, incident = match
+    return {
+        **_public_alert(db, alert),
+        "approximate_locations": [{"lat": alert.public_lat, "lon": alert.public_lon}],
+        "uncertainty_radius_m": VILLAGE_UNCERTAINTY_M if incident.village_id and alert.village_ids else 8000,
     }
 
 

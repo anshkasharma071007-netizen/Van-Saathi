@@ -12,7 +12,7 @@ from geospatial.species import CITIZEN_RISK_BASELINE, normalize_report_animal, s
 
 from backend import config
 from backend.models import Detection, Incident, SightingReport, Track, Village
-from backend.models.entities import RiskConfiguration
+from backend.models.entities import RiskConfiguration, is_demo_camera_code
 from backend.services.villages import village_risk_inputs
 
 def get_settings(db: Session | None = None) -> RiskSettings:
@@ -186,7 +186,8 @@ def recalculate_all(
             settings=settings, now=now,
         )
     recent_cutoff = now - timedelta(days=14)
-    recent_scores = [(d.lat, d.lon, d.risk_score) for d in detections if d.detected_at >= recent_cutoff]
+    recent_scores = [(d.lat, d.lon, d.risk_score) for d in detections
+                     if d.detected_at >= recent_cutoff and not is_demo_camera_code(d.camera_code)]
     recent_scores.extend((i.lat, i.lon, i.report_risk["score"]) for i in verified_reports
                          if i.created_at >= recent_cutoff and (i.report_risk or {}).get("score") is not None)
     radius = float(settings.data["alert_radius_km"]) + 0.5

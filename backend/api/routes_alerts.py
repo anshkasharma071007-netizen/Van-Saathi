@@ -35,7 +35,7 @@ from backend.schemas.api import (
 )
 from backend.services.risk_service import get_settings, recalculate_all, score_report_incident
 from backend.services.incident_lifecycle import (
-    PENDING, close_alert, report_incident_for_review, resolve_incident, review_report,
+    PENDING, close_alert, escalate_incident, report_incident_for_review, resolve_incident, review_report,
 )
 from backend.services.serializers import (
     iso,
@@ -273,7 +273,11 @@ def update_incident(
     user: User = Depends(require_guard),
 ) -> dict:
     incident = authority_record(db, user, Incident, incident_id, lock=True)
-    if payload.status == "resolved":
+    if payload.risk_level is not None:
+        if payload.status is not None or payload.verified is not None:
+            raise HTTPException(400, "Escalate risk separately from status changes.")
+        escalate_incident(db, incident, user, payload.risk_level, payload.risk_reason)
+    elif payload.status == "resolved":
         if incident.report_id is not None and payload.verified is False:
             raise HTTPException(409, "An approved incident must remain verified.")
         if incident.report_id is None and incident.status != "resolved" and payload.verified is not None:

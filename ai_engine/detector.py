@@ -10,6 +10,7 @@ claims continuous tracking or species certainty.
 """
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -25,9 +26,14 @@ from .annotate import draw_detections
 
 _LOCK = threading.Lock()
 _ENGINE: "WildlifeEngine | None" = None
+logger = logging.getLogger(__name__)
 
 
 class AIUnavailableError(RuntimeError):
+    pass
+
+
+class UnreadableMediaError(ValueError):
     pass
 
 
@@ -250,7 +256,8 @@ class WildlifeEngine:
 
         cap = cv2.VideoCapture(path)
         if not cap.isOpened():
-            raise ValueError("The uploaded video could not be opened.")
+            cap.release()
+            raise UnreadableMediaError("The uploaded video could not be opened.")
         frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
         fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
         if frame_count <= 0:
@@ -263,7 +270,7 @@ class WildlifeEngine:
 
         collected: dict[str, dict] = {}
         frame_rows = []
-        annotated = None
+        annotations = {}
         started = time.time()
         try:
             for frame_index in indices:
@@ -272,7 +279,8 @@ class WildlifeEngine:
                 if not ok:
                     continue
                 frame_path = os.path.join(frame_dir, f"frame_{frame_index}.jpg")
-                cv2.imwrite(frame_path, frame)
+                if not cv2.imwrite(frame_path, frame):
+                    raise OSError("Could not stage a decoded video frame.")
                 result = self.analyze_image(
                     frame_path,
                     output_dir=os.path.join(upload_dir, "annotated") if upload_dir else None,
@@ -286,8 +294,8 @@ class WildlifeEngine:
                         "detections": len(result["detections"]),
                     }
                 )
-                if result["annotated_path"] and annotated is None:
-                    annotated = result["annotated_path"]
+                if result["annotated_path"]:
+                    annotations[frame_index] = result["annotated_path"]
                 for det in result["detections"]:
                     det["frame_index"] = frame_index
                     det["video_seconds"] = timestamp
@@ -306,10 +314,14 @@ class WildlifeEngine:
             except OSError:
                 pass
 
-        detections = list(collected.values())
+        if not frame_rows:
+            raise UnreadableMediaError("The uploaded video did not contain a readable frame.")
+        detections = sorted(collected.values(), key=lambda detection: detection["confidence"], reverse=True)
+        annotated_frame = detections[0]["frame_index"] if detections else None
         return {
             "detections": detections,
-            "annotated_path": annotated,
+            "annotated_path": annotations.get(annotated_frame),
+            "annotated_frame": annotated_frame,
             "primary_species": species_meta(detections[0]["species"])["name"] if detections else None,
             "engine": self.info(),
             "elapsed_seconds": round(time.time() - started, 2),
@@ -365,14 +377,27 @@ def engine_status() -> dict:
         }
     try:
         return get_engine().info()
-    except AIUnavailableError as exc:
-        return {"mode": "demo", "loaded": False, "message": str(exc)}
-    except Exception as exc:  # model weights unavailable, etc.
-        return {"mode": "error", "loaded": False, "message": f"AI engine could not start: {exc}"}
+    except Exception:
+        logger.exception("Could not start the wildlife inference engine")
+        return {"mode": "error", "loaded": False,
+                "message": "The wildlife models could not load. Check the server configuration and model weights."}
 
 
 def analyze_media(path: str, media_type: str, *, upload_dir: str | None = None) -> dict:
-    engine = get_engine()
+    try:
+        engine = get_engine()
+    except AIUnavailableError:
+        raise
+    except Exception as exc:
+        logger.exception("Could not start the wildlife inference engine")
+        raise AIUnavailableError(
+            "The wildlife models could not load. Check the server configuration and model weights."
+        ) from exc
     if media_type == "video":
         return engine.analyze_video(path, upload_dir=upload_dir)
+    try:
+        with Image.open(path, formats=["JPEG", "PNG", "WEBP"]) as image:
+            image.load()
+    except (ValueError, OSError, Image.DecompressionBombError) as exc:
+        raise UnreadableMediaError("Could not read the uploaded media.") from exc
     return engine.analyze_image(path, output_dir=os.path.join(upload_dir, "annotated") if upload_dir else None)

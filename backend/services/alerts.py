@@ -11,8 +11,7 @@ from geospatial.risk_analysis import RiskSettings, villages_within_radius
 from geospatial.species import species_meta
 
 from backend.models import Alert, AlertEvent, Detection, Guard, Incident, SightingReport, Village, utcnow
-from backend.models.entities import AuthorityJurisdiction
-from backend.services.citizen_push import queue_nearby
+from backend.models.entities import AuthorityJurisdiction, is_demo_camera_code
 from backend.services.geography import jurisdiction_at
 from backend.services.villages import village_center, village_risk_inputs
 
@@ -65,6 +64,8 @@ def maybe_create_alert(
     at=None,
 ) -> Alert | None:
     incident = isinstance(detection, Incident)
+    if isinstance(detection, Detection) and is_demo_camera_code(detection.camera_code):
+        return None
     if incident and (not detection.verified or not detection.report_id or detection.status != "verified"):
         return None
     if publish_reviewed_report:
@@ -147,8 +148,6 @@ def maybe_create_alert(
     for village in db.scalars(select(Village).where(Village.id.in_([v["id"] for v in villages]))):
         village.last_alert_at = created_at
     db.flush()
-    if incident:
-        queue_nearby(db, alert, detection)
     return alert
 
 
