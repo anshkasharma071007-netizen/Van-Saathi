@@ -1,16 +1,15 @@
 import { useLanguage } from '@/i18n';
+import { requireOptionalNativeModule } from 'expo';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { Camera, CircleCheck, ImageIcon, PawPrint, Send, TriangleAlert } from 'lucide-react-native';
-import { File } from 'expo-file-system';
-import { useEffect, useRef, useState } from 'react';
+import { Camera, CircleCheck, ImageIcon, Mic, PawPrint, PencilLine, Send, TriangleAlert } from 'lucide-react-native';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { InputField, SegmentedControl } from '@/components/Controls';
 import { Feedback, SupportingText } from '@/components/Feedback';
 import { PhotoPreview } from '@/components/PhotoPreview';
 import { ReferenceCode } from '@/components/ReferenceCode';
 import { IdentificationResult } from '@/components/IdentificationResult';
-import { ReportStatusPill } from '@/components/ReportRow';
 import { PhotoViewer } from '@/components/PhotoViewer';
 import { SectionTitle } from '@/components/SectionTitle';
 import { SpeciesSelector } from '@/components/SpeciesSelector';
@@ -20,11 +19,11 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { Surface } from '@/components/Surface';
 import { TextAction } from '@/components/TextAction';
 import { LocationField, locationInput, type LocationChoice } from '@/components/LocationField';
-import { useCitizen } from '@/citizen-context';
 import { otherSpecies, speciesOptions, unknownSpecies, type CatalogSpecies } from '@/data';
 import type { IdentificationState } from '@/identification';
-import { ApiError, getCommunityGuidance, isApiConfigured, submitCitizenReport, type ReportSubmissionResponse } from '@/services/api';
-import { submissionKey, finishSubmission } from '@/services/report-storage';
+import { getCommunityGuidance, isApiConfigured } from '@/services/api';
+import { useSubmissionQueue } from '@/submission-context';
+import type { EvidenceInput } from '@/services/submission-queue';
 import { radius, spacing, typeScale, useTheme } from '@/theme';
 
 const categories = [
@@ -35,10 +34,28 @@ type Category = typeof categories[number]['id'];
 type PhotoAsset = ImagePicker.ImagePickerAsset;
 type Attachment = { original: PhotoAsset; analysis: IdentificationState };
 const descriptionLimit = 4000;
+const VoiceRecorder = lazy(() => import('@/components/VoiceRecorder'));
+const voiceAvailable = Platform.OS === 'web' || Boolean(requireOptionalNativeModule('ExpoAudio'));
+const descriptionModes = [
+  { id: 'write', label: 'Write report', icon: PencilLine },
+  { id: 'voice', label: 'Record voice', icon: Mic },
+] as const;
+
+function photoEvidence(photo: PhotoAsset): EvidenceInput {
+  const extension = photo.mimeType === 'image/png' ? 'png' : photo.mimeType === 'image/webp' ? 'webp' : 'jpg';
+  const name = /\.(jpe?g|png|webp)$/i.test(photo.fileName ?? '') ? photo.fileName! : `wildlife-report.${extension}`;
+  return { uri: photo.uri, name, size: photo.fileSize, blob: photo.file };
+}
 
 export default function ReportScreen() {
   const { t } = useLanguage();
-  const { access, profile } = useCitizen();
+  const queue = useSubmissionQueue();
+  const [descriptionMode, setDescriptionMode] = useState<'write' | 'voice'>('write');
+  const [voiceOpened, setVoiceOpened] = useState(false);
+  const [voice, setVoice] = useState<EvidenceInput>();
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [savedId, setSavedId] = useState<string>();
+  const saved = queue.items.find(item => item.id === savedId);
   const { colors } = useTheme();
   const [category, setCategory] = useState<Category | null>(null);
   const [title, setTitle] = useState('');
@@ -57,7 +74,6 @@ export default function ReportScreen() {
   const [error, setError] = useState('');
   const [progress, setProgress] = useState('');
   const submitting = Boolean(progress);
-  const [confirmation, setConfirmation] = useState<ReportSubmissionResponse | null>(null);
   const submissionInProgress = useRef(false);
   const photo = attachment?.original;
   const analysis = attachment?.analysis ?? { kind: 'idle' };
@@ -112,53 +128,46 @@ export default function ReportScreen() {
   }
 
   async function submitReport() {
-    if (submissionInProgress.current || locating || picking || confirmation) return;
+    if (submissionInProgress.current || locating || picking || voiceBusy || savedId) return;
     setError('');
-    if (!title.trim()) { setError('Enter a report title.'); return; }
+    const isVoice = descriptionMode === 'voice';
+    if (isVoice && !voice) { setError('Record your description before submitting.'); return; }
+    if (!title.trim() && !isVoice) { setError('Enter a report title.'); return; }
     if (!category) { setError('Choose an incident category.'); return; }
-    if (description.trim().length > descriptionBudget) {
-      setError(`Shorten the description to ${descriptionBudget.toLocaleString()} characters to fit the animal name.`);
+    if (!isApiConfigured) {
+      setError('Set EXPO_PUBLIC_API_URL to the Forest Guard API address and reopen the app.');
       return;
     }
-    if (![unknownSpecies.id, otherSpecies.id].some((id) => id === species.id) && !catalog.some(({ id }) => id === species.id)) {
+    if (!isVoice && description.trim().length > descriptionBudget) {
+      setError(`Shorten the description to ${descriptionBudget.toLocaleString('en-IN')} characters to fit the animal name.`);
+      return;
+    }
+    if (![unknownSpecies.id, otherSpecies.id].some(id => id === species.id) && !catalog.some(({ id }) => id === species.id)) {
       setError('The animal list changed. Choose an animal from the current list.');
       return;
     }
-    if (!isApiConfigured) { setError('Set EXPO_PUBLIC_API_URL to the Forest Guard API address and reopen the app.'); return; }
-    if (!location || !profile) {
+    if (!location) {
       setError('Choose and confirm the incident location before submitting.');
       return;
     }
-    const incidentLocation = locationInput(location);
-    // Keep the local retry fingerprint compatible with village drafts created before the API accepted IDs.
-    const draftLocation = location.type === 'village' ? { village_code: location.village.code } : incidentLocation;
+    const fields: Record<string, string> = {
+      title: title.trim() || t('Voice wildlife report'),
+      category, species: species.id,
+      description: [isVoice ? '' : description.trim(), animalNote].filter(Boolean).join('\n\n'),
+    };
+    for (const [key, value] of Object.entries(locationInput(location))) {
+      if (value !== undefined) fields[key] = String(value);
+    }
+    if (location.type === 'gps') {
+      if (location.accuracyM !== undefined) fields.location_accuracy_m = String(location.accuracyM);
+      if (location.acquiredAt) fields.location_acquired_at = location.acquiredAt;
+    }
 
     submissionInProgress.current = true;
-    setProgress(photo ? 'Preparing photograph…' : 'Submitting report…');
+    setProgress('Saving report on this device…');
     try {
-      const draft = JSON.stringify([title.trim(), category, species.id, animalNote, description.trim(),
-        draftLocation, photo?.assetId, photo?.fileName, photo?.fileSize,
-        photo?.file?.lastModified, photo?.assetId || photo?.fileName ? undefined : photo?.uri]);
-      const formData = new FormData();
-      formData.append('title', title.trim());
-      formData.append('category', category);
-      formData.append('species', species.id);
-      formData.append('description', [description.trim(), animalNote].filter(Boolean).join('\n\n'));
-      for (const [key, value] of Object.entries(incidentLocation)) formData.append(key, String(value));
-      if (photo) await appendPhoto(formData, photo);
-
-      const key = await submissionKey(draft, profile.id, access.signal);
-      formData.append('submission_key', key);
-      let response: ReportSubmissionResponse;
-      try {
-        if (photo) setProgress('Uploading photograph and submitting report…');
-        response = await submitCitizenReport(access, formData);
-      } catch (failure) {
-        if (failure instanceof ApiError && failure.kind === 'invalid-input') await finishSubmission(key, profile.id);
-        throw failure;
-      }
-      if (!access.signal.aborted) setConfirmation(response);
-      await finishSubmission(key, profile.id).catch(() => {});
+      const id = await queue.enqueue({ kind: 'report', fields, photo: photo && photoEvidence(photo), voice: isVoice ? voice : undefined });
+      setSavedId(id);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The report could not be submitted. Please try again.');
     } finally {
@@ -167,7 +176,19 @@ export default function ReportScreen() {
     }
   }
 
-  if (confirmation) return <Confirmation response={confirmation} />;
+  if (saved?.reference) return <Confirmation reference={saved.reference} />;
+
+  if (savedId) return <Screen header={<ScreenHeader title={t('Report saved on this device')} onBack={() => router.dismissTo('/')} />}>
+    <View style={styles.form}>
+      <Surface>
+        <Feedback title={t(queue.sending === savedId ? 'Sending report…' : saved?.state === 'action' ? 'Action required' : 'Report saved on this device')}
+          detail={saved?.state === 'action' ? saved.error : t('Forest Guard will try to deliver this report when the service is reachable.')}
+          kind={queue.sending === savedId ? 'loading' : saved?.state === 'action' ? 'error' : 'info'} />
+      </Surface>
+      <PrimaryButton label={t('Pending submissions')} onPress={() => router.replace('/pending-submissions')} />
+      <TextAction label={t('Back to home')} onPress={() => router.dismissTo('/')} />
+    </View>
+  </Screen>;
 
   return (
     <Screen header={<ScreenHeader title={t('Report a sighting')} back />}>
@@ -205,7 +226,23 @@ export default function ReportScreen() {
           }} />}
         </View>
         <IdentificationResult state={analysis} catalog={catalog} activeId={activeAnimal?.id} onSelect={setAnimalId} />
-        <InputField label={t('Title (required)')} value={title} onChangeText={value => { setTitle(value); clearError(); }}
+        <View style={styles.field}>
+          <SectionTitle title={t('Report description')} />
+          {voiceAvailable && <SegmentedControl label={t('Report description')}
+            options={descriptionModes.map(option => ({ ...option, label: t(option.label) }))} value={descriptionMode}
+            onChange={mode => { setDescriptionMode(mode); if (mode === 'voice') setVoiceOpened(true); clearError(); }}
+            disabled={submitting || voiceBusy} />}
+          {!voiceAvailable && <SupportingText>{t('Voice recording requires an updated app.')}</SupportingText>}
+          {descriptionMode === 'write' && <InputField label={t('Additional details (optional)')} value={description}
+            onChangeText={value => { setDescription(value); clearError(); }} editable={!submitting}
+            multiline maxLength={descriptionBudget} placeholder={t('Describe what you observed')} />}
+          {voiceOpened && <View style={{ display: descriptionMode === 'voice' ? 'flex' : 'none' }}>
+            <Suspense fallback={<Feedback title={t('Loading voice recorder…')} kind="loading" />}>
+              <VoiceRecorder onChange={setVoice} onBusy={setVoiceBusy} visible={descriptionMode === 'voice'} disabled={submitting} />
+            </Suspense>
+          </View>}
+        </View>
+        <InputField label={t(descriptionMode === 'voice' ? 'Title (optional)' : 'Title (required)')} value={title} onChangeText={value => { setTitle(value); clearError(); }}
           placeholder={t('Briefly describe the sighting')} editable={!submitting} maxLength={120} />
         <View style={styles.field}>
           <SectionTitle title={t('Incident category (required)')} />
@@ -224,41 +261,18 @@ export default function ReportScreen() {
           <LocationField label={t('Sighting location')} value={location} onChange={value => { setLocation(value); clearError(); }}
             onLocating={setLocating} disabled={submitting} />
         </View>
-        <InputField label={t('Additional details (optional)')} value={description}
-          onChangeText={value => { setDescription(value); clearError(); }} editable={!submitting}
-          multiline maxLength={descriptionBudget} placeholder={t('Describe what you observed')} />
         {!isApiConfigured && <SupportingText>{t('Reporting is unavailable on this device.')}</SupportingText>}
         {!!error && <Feedback title={t('Check your report')} detail={error} kind="error" />}
-        {!!progress && <Feedback title={t(progress)} detail={t('Keep this screen open until your reference is ready.')} kind="loading" />}
+        {!!progress && <Feedback title={t(progress)} kind="loading" />}
         <PrimaryButton label={t('Submit report')} icon={Send} onPress={() => void submitReport()}
-          loading={submitting} disabled={locating || picking} />
+          loading={submitting} disabled={locating || picking || voiceBusy} />
       </View>
       {photo && viewerOpen && <PhotoViewer photo={photo} onClose={() => setViewerOpen(false)} />}
     </Screen>
   );
 }
 
-async function appendPhoto(formData: FormData, photo: PhotoAsset) {
-  const name = photo.fileName ?? 'wildlife-report.jpg';
-
-  if (Platform.OS === 'web') {
-    if (photo.file) {
-      formData.append('image', photo.file, name);
-      return;
-    }
-
-    const response = await fetch(photo.uri);
-    if (!response.ok) throw new Error('The selected photo could not be prepared for upload.');
-
-    formData.append('image', await response.blob(), name);
-    return;
-  }
-
-  const file = new File(photo.uri);
-  formData.append('image', file, name);
-}
-
-function Confirmation({ response }: { response: ReportSubmissionResponse }) {
+function Confirmation({ reference }: { reference: string }) {
   const { t } = useLanguage();
   const { colors } = useTheme();
   return (
@@ -268,11 +282,10 @@ function Confirmation({ response }: { response: ReportSubmissionResponse }) {
           <CircleCheck size={34} color={colors.successText} />
           <SectionTitle title={t('Your report was received')} />
           <SupportingText>{t('Use this reference to follow your report.')}</SupportingText>
-          <ReferenceCode code={response.reference_code} />
-          <ReportStatusPill status={response.status} />
+          <ReferenceCode code={reference} />
         </Surface>
         <PrimaryButton label={t('View report')} onPress={() => router.replace({
-          pathname: '/report-detail', params: { code: response.reference_code },
+          pathname: '/report-detail', params: { code: reference },
         })} />
         <TextAction label={t('Back to home')} onPress={() => router.dismissTo('/')} />
         <SupportingText>{t('Immediate danger? Call 112 or the forest helpline (1926).')}</SupportingText>

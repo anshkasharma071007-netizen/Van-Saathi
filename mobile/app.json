@@ -63,6 +63,14 @@
           "cameraPermission": "Allow Forest Guard AI to take a photo for a wildlife report."
         }
       ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Forest Guard AI to record a voice report.",
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
       "expo-web-browser"
     ],
     "experiments": {

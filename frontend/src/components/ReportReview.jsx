@@ -167,8 +167,50 @@ export function RepresentativePhotoCredit({ report }) {
   </p>
 }
 
+function VoiceEvidence({ path, durationMs, reference, contentType }) {
+  const { t } = useLanguage()
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState({})
+  useEffect(() => {
+    const controller = new AbortController()
+    let url
+    api.get(path, { responseType: 'blob', signal: controller.signal }).then(({ data }) => {
+      if (controller.signal.aborted) return
+      url = URL.createObjectURL(data)
+      setResult({ url })
+    }).catch(error => {
+      if (!controller.signal.aborted) setResult({
+        error: error.response?.status === 404 ? 'Voice recording unavailable.' : 'Could not load the voice recording.',
+      })
+    })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [path, attempt])
+
+  const seconds = Math.ceil(durationMs / 1000)
+  const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return <div className="report-review-section">
+    <h3 className="report-review-subheading">{t('Voice report')}</h3>
+    <p className="report-review-caption">{t('Recording duration · {duration}', { duration })}</p>
+    {!result.url && !result.error && <p role="status">{t('Loading voice recording…')}</p>}
+    {result.error && <ErrorBox message={t(result.error)} onRetry={() => {
+      setResult({})
+      setAttempt(value => value + 1)
+    }} />}
+    {result.url && <>
+      <audio className="w-full" src={result.url} controls preload="metadata" aria-label={t('Voice report recording')}
+        onError={() => setResult(previous => ({ ...previous, error: 'Could not play the voice recording.' }))} />
+      <a className="report-review-link" href={result.url} download={`Forest-Guard-${reference}.${contentType === 'audio/webm' ? 'webm' : 'm4a'}`}>
+        {t('Download voice recording')}
+      </a>
+    </>}
+  </div>
+}
+
 function CitizenSubmission({ report, photo, onOpen }) {
-  const { t, term } = useLanguage()
+  const { t, term, dateTime } = useLanguage()
   const hasGps = report.lat != null && report.lon != null
   return <section className="report-review-panel" aria-labelledby="report-submission">
     <Heading id="report-submission" icon={ClipboardList}>{t('Citizen submission')}</Heading>
@@ -178,8 +220,15 @@ function CitizenSubmission({ report, photo, onOpen }) {
       <Field label={t('Location')}>{report.village_name || (hasGps ? t('Reported GPS location') : null)}</Field>
       <Field label={t('Location source')}>{hasGps ? t('GPS coordinates') : report.village_name ? t('Selected village') : null}</Field>
       <Field label={t('Coordinates')} wide>{hasGps ? coordinates(report.lat, report.lon) : null}</Field>
-      <Field label={t('Description')} wide>{report.description || null}</Field>
+      {report.event_at && <Field label={t('Recorded on device')}>{dateTime(report.event_at)}</Field>}
+      {report.location_acquired_at && <Field label={t('Location acquired')}>{dateTime(report.location_acquired_at)}</Field>}
+      {report.location_accuracy_m != null && <Field label={t('Location accuracy')}>
+        {t('±{meters} m', { meters: Math.round(report.location_accuracy_m) })}
+      </Field>}
+      {(!report.voice_url || report.description) && <Field label={t('Description')} wide>{report.description || null}</Field>}
     </dl>
+    {report.voice_url && <VoiceEvidence key={report.voice_url} path={report.voice_url} durationMs={report.voice_duration_ms}
+      reference={report.reference_code} contentType={report.voice_content_type} />}
     <div className="report-review-section">
       <h3 className="report-review-subheading"><UserRound aria-hidden="true" />{t('Reporter information')}</h3>
       <dl className="report-review-fields">

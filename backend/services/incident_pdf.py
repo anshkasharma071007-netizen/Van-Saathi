@@ -60,6 +60,16 @@ LABELS = {
     "Category": "श्रेणी",
     "Animal reported by citizen": "नागरिक द्वारा बताया गया वन्यजीव",
     "Description": "विवरण",
+    "Description submitted as voice recording": "विवरण आवाज़ की रिकॉर्डिंग के रूप में जमा किया गया",
+    "Audio duration": "ऑडियो की अवधि",
+    "Voice evidence reference": "आवाज़ के साक्ष्य का संदर्भ",
+    "Recorded on device": "डिवाइस पर दर्ज किया गया",
+    "Activated": "सक्रिय किया गया",
+    "Received by server": "सर्वर को प्राप्त हुआ",
+    "Delayed SOS": "देरी से प्राप्त SOS",
+    "Location from time of activation": "सक्रिय करने के समय का स्थान",
+    "Emergency location unavailable": "आपातकालीन स्थान उपलब्ध नहीं है",
+    "Recent GPS fix": "हाल की जीपीएस स्थिति",
     "Photographic evidence": "फ़ोटो साक्ष्य",
     "No photograph submitted": "कोई फ़ोटो जमा नहीं की गई",
     "Photograph currently unavailable": "फ़ोटो अभी उपलब्ध नहीं है",
@@ -285,15 +295,22 @@ def wildlife_report_pdf(report, jurisdiction, lang, alert_events=()):
         ("Reference", report.reference_code), ("Title", report.title),
         ("Jurisdiction", jurisdiction.name if jurisdiction else t("Central administration")),
         ("Citizen name", report.reporter_name), ("Contact", report.contact), ("Submitted", timestamp(report.created_at)),
+        ("Recorded on device", timestamp(report.event_at)),
         ("Location", report.location_label or data["village_name"]),
         ("Coordinates", f"{point[0]:.6f}, {point[1]:.6f}" if point else None),
         ("Category", t(state_label(report.category))),
         ("Animal reported by citizen", t(species_label(report.species))),
     ])
-    if report.description:
+    if report.description or report.audio_path:
         document.story.append(CondPageBreak(56))
         document.story.append(Paragraph(markup(t("Description")), document.narrative_heading))
-        document.text(report.description)
+        if report.audio_path:
+            document.text(t("Description submitted as voice recording"))
+            seconds = (report.audio_duration_ms + 999) // 1000
+            document.table([("Audio duration", f"{seconds // 60}:{seconds % 60:02d}"),
+                            ("Voice evidence reference", report.reference_code)])
+        if report.description:
+            document.text(report.description)
     document.evidence(report.image_path)
     if representative:
         document.text(t("Representative photograph for this simulation"))
@@ -353,12 +370,21 @@ def wildlife_sos_pdf(data, lang):
     document = IncidentDocument("Wildlife SOS", data["reference_code"], lang)
     t = document.t
     document.heading("Emergency details")
+    if data["delayed"]:
+        document.text(t("Delayed SOS"))
+    if data["lat"] is None:
+        document.text(t("Emergency location unavailable"))
+    elif data["location_source"] == "recent":
+        document.text(t("Recent GPS fix"))
+    elif data["location_stale"]:
+        document.text(t("Location from time of activation"))
     document.table([
         ("Reference", data["reference_code"]), ("Jurisdiction", data["jurisdiction"] or t("Central administration")),
         ("Citizen name", data["citizen_name"]), ("Phone number", data["contact_phone"]),
-        ("Submitted", timestamp(data["submitted_at"])),
-        ("Coordinates", f"{data['lat']:.6f}, {data['lon']:.6f}"),
-        ("Location accuracy", f"±{data['accuracy_m']:g} m"), ("Location acquired", timestamp(data["acquired_at"])),
+        ("Activated", timestamp(data["event_at"])), ("Received by server", timestamp(data["submitted_at"])),
+        ("Coordinates", f"{data['lat']:.6f}, {data['lon']:.6f}" if data["lat"] is not None else None),
+        ("Location accuracy", f"±{data['accuracy_m']:g} m" if data["accuracy_m"] is not None else None),
+        ("Location acquired", timestamp(data["acquired_at"])),
         ("Status", t("Awaiting acknowledgement" if data["status"] == "pending" else state_label(data["status"]))),
     ])
     document.heading("Activity history")

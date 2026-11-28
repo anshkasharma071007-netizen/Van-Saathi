@@ -400,6 +400,12 @@ def report_evidence(report_id: int, db: Session = Depends(get_db), user: User = 
     return evidence_response(authority_record(db, user, SightingReport, report_id).image_path)
 
 
+@router.get("/reports/{report_id}/voice")
+def report_voice(report_id: int, db: Session = Depends(get_db), user: User = Depends(require_guard)):
+    report = authority_record(db, user, SightingReport, report_id)
+    return evidence_response(report.audio_path, content_type=report.audio_content_type, missing="Voice recording unavailable.")
+
+
 @router.get("/incidents/{incident_id}/evidence")
 def incident_evidence(incident_id: int, db: Session = Depends(get_db), user: User = Depends(require_guard)):
     return evidence_response(authority_record(db, user, Incident, incident_id).image_path)

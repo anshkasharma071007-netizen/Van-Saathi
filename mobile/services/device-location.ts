@@ -16,6 +16,11 @@ export function openLocationSettings() {
 }
 
 export async function getCurrentCoordinates() {
+  const { lat, lon } = await getCurrentLocationFix();
+  return { lat, lon };
+}
+
+export async function getCurrentLocationFix() {
   let permission = await Location.getForegroundPermissionsAsync();
   if (!permission.granted && permission.canAskAgain) permission = await Location.requestForegroundPermissionsAsync();
   if (!permission.granted) throw new LocationPermissionError(permission.canAskAgain);
@@ -32,13 +37,15 @@ export async function getCurrentCoordinates() {
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const { coords } = await Promise.race([
+    const { coords, timestamp } = await Promise.race([
       Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('Could not get your location. Try again or choose it manually.')), 12000);
       }),
     ]);
-    return { lat: coords.latitude, lon: coords.longitude };
+    return { lat: coords.latitude, lon: coords.longitude,
+      accuracyM: coords.accuracy != null && coords.accuracy > 0 ? coords.accuracy : undefined,
+      acquiredAt: Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : undefined };
   } finally {
     clearTimeout(timer);
   }

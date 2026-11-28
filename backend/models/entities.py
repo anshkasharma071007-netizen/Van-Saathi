@@ -13,6 +13,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -296,6 +297,7 @@ class Incident(Base):
 
 class SightingReport(Base):
     __tablename__ = "sighting_reports"
+    __table_args__ = (UniqueConstraint("citizen_id", "client_submission_id", name="uq_report_citizen_submission"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     reference_code: Mapped[str] = mapped_column(String(30), unique=True, index=True)
@@ -319,7 +321,14 @@ class SightingReport(Base):
     is_simulated: Mapped[bool] = mapped_column(Boolean, default=False)
 
     submission_key: Mapped[str | None] = mapped_column(String(36), unique=True)
+    client_submission_id: Mapped[str | None] = mapped_column(String(36))
     submission_digest: Mapped[str | None] = mapped_column(String(64))
+    event_at: Mapped[datetime | None] = mapped_column(DateTime)
+    location_acquired_at: Mapped[datetime | None] = mapped_column(DateTime)
+    location_accuracy_m: Mapped[float | None] = mapped_column(Float)
+    audio_path: Mapped[str | None] = mapped_column(String(255))
+    audio_content_type: Mapped[str | None] = mapped_column(String(32))
+    audio_duration_ms: Mapped[int | None] = mapped_column(Integer)
     analysis_status: Mapped[str] = mapped_column(String(20), default="no_photo", server_default="no_photo", index=True)
     analysis_started_at: Mapped[datetime | None] = mapped_column(DateTime)
     analysis_finished_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -430,10 +439,12 @@ class WildlifeSos(Base):
     citizen_id: Mapped[int] = mapped_column(ForeignKey("citizens.id"))
     citizen_name: Mapped[str] = mapped_column(String(120))
     contact_phone: Mapped[str] = mapped_column(String(16))
-    lat: Mapped[float] = mapped_column(Float)
-    lon: Mapped[float] = mapped_column(Float)
-    accuracy_m: Mapped[float] = mapped_column(Float)
-    acquired_at: Mapped[datetime] = mapped_column(DateTime)
+    lat: Mapped[float | None] = mapped_column(Float)
+    lon: Mapped[float | None] = mapped_column(Float)
+    accuracy_m: Mapped[float | None] = mapped_column(Float)
+    acquired_at: Mapped[datetime | None] = mapped_column(DateTime)
+    event_at: Mapped[datetime | None] = mapped_column(DateTime)
+    location_source: Mapped[str | None] = mapped_column(String(12))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     jurisdiction_id: Mapped[int | None] = mapped_column(ForeignKey("jurisdictions.id"))
     status: Mapped[str] = mapped_column(String(20), server_default="pending")

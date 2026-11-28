@@ -11,6 +11,7 @@ const hooks = registerHooks({
       export const hasServicesEnabledAsync = () => globalThis.locationMock.services;
       export const enableNetworkProviderAsync = () => globalThis.locationMock.enableServices();
       export const getCurrentPositionAsync = (options) => globalThis.locationMock.getPosition(options);
+      export const getLastKnownPositionAsync = async (options) => globalThis.locationMock.getLastKnown?.(options) ?? null;
     `), context);
     if (specifier === 'expo') return nextResolve('data:text/javascript,export const requireOptionalNativeModule = () => null', context);
     if (specifier === 'react-native') return nextResolve('data:text/javascript,' + encodeURIComponent(`
@@ -20,7 +21,7 @@ const hooks = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { getCurrentCoordinates, LocationPermissionError, openLocationSettings } = await import('../services/device-location.ts');
+const { getCurrentCoordinates, getCurrentLocationFix, LocationPermissionError, openLocationSettings } = await import('../services/device-location.ts');
 const { getEmergencyFix } = await import('../services/wildlife-sos.ts');
 const { Platform } = await import('react-native');
 hooks.deregister();
@@ -63,7 +64,7 @@ test('Android prompts to enable services and falls back when the prompt is decli
   await assert.rejects(getCurrentCoordinates(), /Turn on location services/);
 });
 
-test('SOS denies ungranted permissions and rejects old fixes instead of falling back', async () => {
+test('SOS denies ungranted permissions and rejects stale locations', async () => {
   const { signal } = new AbortController();
   globalThis.locationMock = {
     getPermission: () => ({ granted: false, canAskAgain: true }),
@@ -72,7 +73,8 @@ test('SOS denies ungranted permissions and rejects old fixes instead of falling 
   await assert.rejects(getEmergencyFix(signal), /Allow location access in Profile/);
   globalThis.locationMock = {
     services: true, getPermission: () => granted,
-    getPosition: () => ({ coords: { latitude: 28.5, longitude: 77.5, accuracy: 15 }, timestamp: Date.now() - 5000 }),
+    getPosition: () => ({ coords: { latitude: 28.5, longitude: 77.5, accuracy: 15 }, timestamp: Date.now() - 90000 }),
+    getLastKnown: () => ({ coords: { latitude: 28.5, longitude: 77.5, accuracy: 15 }, timestamp: Date.now() - 90000 }),
   };
   await assert.rejects(getEmergencyFix(signal), /Could not get a current location/);
 });
@@ -91,9 +93,29 @@ test('SOS requests an uncached web location and forwards its accuracy and timest
   };
   try {
     assert.deepEqual(await getEmergencyFix(signal), {
-      lat: 28.5, lon: 77.5, accuracy_m: 15, acquired_at: new Date(timestamp).toISOString(),
+      lat: 28.5, lon: 77.5, accuracy_m: 15, acquired_at: new Date(timestamp).toISOString(), location_source: 'fresh',
     });
   } finally {
     Platform.OS = 'android';
   }
+});
+
+test('GPS preserves capture metadata and SOS labels an explicitly recent fallback', async () => {
+  const timestamp = Date.now() - 12000;
+  const position = { coords: { latitude: 26, longitude: 81, accuracy: 25 }, timestamp };
+  globalThis.locationMock = {
+    services: true, getPermission: () => granted,
+    getPosition: () => position,
+    getLastKnown: ({ maxAge, requiredAccuracy }) => {
+      assert.equal(maxAge, 60000);
+      assert.equal(requiredAccuracy, 1000);
+      return position;
+    },
+  };
+  assert.deepEqual(await getCurrentLocationFix(), {
+    lat: 26, lon: 81, accuracyM: 25, acquiredAt: new Date(timestamp).toISOString(),
+  });
+  assert.deepEqual(await getEmergencyFix(new AbortController().signal), {
+    lat: 26, lon: 81, accuracy_m: 25, acquired_at: new Date(timestamp).toISOString(), location_source: 'recent',
+  });
 });

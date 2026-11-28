@@ -1,3 +1,4 @@
+import { SubmissionQueueSummary } from '@/components/SubmissionQueueSummary';
 import { useLanguage } from '@/i18n';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { ArrowRight, Bell, Camera, Filter, Leaf, RefreshCw, TriangleAlert } from 'lucide-react-native';
@@ -93,6 +94,7 @@ export default function HomeScreen() {
         <TriangleAlert size={24} color={colors.clay} />
         <Text style={[typeScale.section, styles.bannerText, { color: colors.clay }]}>{t('Wildlife SOS')}</Text>
       </Pressable>}
+      <SubmissionQueueSummary />
       <AlertSearchControls onChange={() => setOffset(0)} />
       {alertLocation && alerts.state.kind === 'loading' && <Surface style={styles.warningLoading}>
         <Feedback title={t('Checking nearby warnings…')} kind="loading" />

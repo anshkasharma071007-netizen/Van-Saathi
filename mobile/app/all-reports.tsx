@@ -1,3 +1,4 @@
+import { SubmissionQueueSummary } from '@/components/SubmissionQueueSummary';
 import { useLanguage } from '@/i18n';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { RefreshCw } from 'lucide-react-native';
@@ -41,6 +42,7 @@ export default function AllReports() {
       label={t('Refresh all reports')} loading={refreshing} onPress={reload} />} />
   }>
     <View style={{ gap: spacing.sm }}>
+      <SubmissionQueueSummary always />
       <InputField label={t('Search reports')} placeholder={t('Title or reference code')} value={search} onChangeText={setSearch}
         autoCorrect={false} returnKeyType="search" />
       <Dropdown label={t(filter.label)} accessibilityLabel={t('Status filter: {status}', { status: t(filter.label) })} expanded={expanded} onPress={() => setExpanded(!expanded)} />

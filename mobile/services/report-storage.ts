@@ -1,45 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { uuid } from 'expo';
-import { newRequestId } from './request-id';
 import { recoverCitizenReceipt, type CitizenAccess } from './api';
 
+// Keep receipt recovery for reports sent before the persistent queue was introduced.
 const legacyKey = 'forest-guard-ai.report-references';
 const citizenPrefix = (id: number) => `forest-guard.citizen-drafts.${id}.`;
 
-
-let pendingWrite = Promise.resolve();
-
-function write<T>(operation: () => Promise<T>): Promise<T> {
-  const next = pendingWrite.then(operation);
-  pendingWrite = next.then(() => undefined, () => undefined);
-  return next;
-}
-
-// Store only a salted fingerprint and a retry key, scoped to the active citizen.
-export function submissionKey(draft: string, citizenId: number, signal: AbortSignal) {
-  return write(async () => {
-    if (signal.aborted) throw new Error('Sign in again to submit a report.');
-    const prefix = citizenPrefix(citizenId);
-    for (const storageKey of (await AsyncStorage.getAllKeys()).filter((k) => k.startsWith(prefix))) {
-      const key = storageKey.slice(prefix.length);
-      if (await AsyncStorage.getItem(storageKey) === uuid.v5(draft, key)) return key;
-    }
-    if (signal.aborted) throw new Error('Sign in again to submit a report.');
-    const key = newRequestId();
-    await AsyncStorage.setItem(prefix + key, uuid.v5(draft, key));
-    return key;
-  });
-}
-
-export function finishSubmission(key: string, citizenId: number) {
-  return AsyncStorage.removeItem(citizenPrefix(citizenId) + key);
-}
-
-export function clearCitizenSubmissions(citizenId: number) {
-  return write(async () => {
-    const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(citizenPrefix(citizenId)));
-    if (keys.length) await AsyncStorage.multiRemove(keys);
-  });
+export async function clearCitizenSubmissions(citizenId: number) {
+  const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(citizenPrefix(citizenId)));
+  if (keys.length) await AsyncStorage.multiRemove(keys);
 }
 
 export async function clearLegacyReferences() {

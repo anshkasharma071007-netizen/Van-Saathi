@@ -1,15 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
-import { Platform } from 'react-native';
-import { ApiError, endCitizenSession, getCitizenProfile, updateAlertRadius, updateCitizenProfile, updateSavedAlertLocation,
+import { AppState, Platform } from 'react-native';
+import { ApiError, citizenApiOrigin, endCitizenSession, getCitizenProfile, updateAlertRadius, updateCitizenProfile, updateSavedAlertLocation,
   savePushPreferences, saveSosSettings, verifyCitizen, type CitizenAccess, type CitizenProfile, type Coordinates, type LocationInput, type PushPreferences } from '@/services/api';
 import type { AlertLocation, AlertRadius } from '@/services/nearby-alerts';
 import { clearDeviceNotifications } from '@/services/push-device';
 import { clearCitizenSubmissions, clearLegacyReferences } from '@/services/report-storage';
 
 const key = 'forest-guard.citizen-session';
+const offlineProfileKey = 'forest-guard.citizen-offline-profile';
 const logoutKey = 'forest-guard.citizen-sign-out';
+const browserSessionEvent = 'forest-guard.citizen-session-changed';
 const native = Platform.OS !== 'web';
 const storageOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const inactiveSession = new AbortController();
@@ -25,6 +27,28 @@ type ActiveSession = {
   alertRadius: AlertRadius;
 };
 
+function cacheOfflineProfile(profile: CitizenProfile, token?: string) {
+  if (!native || !token || !profile.sessionExpiresAt) return;
+  void SecureStore.setItemAsync(offlineProfileKey, JSON.stringify({ token, profile, origin: citizenApiOrigin }), storageOptions)
+    .catch(() => {});
+}
+
+function announceBrowserSessionChange() {
+  if (native) return;
+  try { window.localStorage.setItem(browserSessionEvent, String(Date.now())); }
+  catch { /* The account header still prevents requests under a different cookie. */ }
+}
+
+async function cachedOfflineProfile(token: string): Promise<CitizenProfile | undefined> {
+  try {
+    const raw = await SecureStore.getItemAsync(offlineProfileKey, storageOptions);
+    if (!raw) return;
+    const cached = JSON.parse(raw);
+    if (cached.token === token && cached.origin === citizenApiOrigin
+      && Date.parse(cached.profile?.sessionExpiresAt) > Date.now()) return cached.profile;
+  } catch { /* A damaged or unavailable snapshot cannot restore a session. */ }
+}
+
 function useSession() {
   const [session, setSession] = useState<ActiveSession | null>(null);
   const current = useRef<ActiveSession | null>(null);
@@ -38,6 +62,31 @@ function useSession() {
   const radiusRequest = useRef<CitizenAccess | null>(null);
   const [savingAlertRadius, setSavingAlertRadius] = useState(false);
 
+  useEffect(() => {
+    const access = session?.access;
+    const expiry = Date.parse(session?.profile.sessionExpiresAt ?? '');
+    if (!access || !Number.isFinite(expiry)) return;
+    const check = () => { if (Date.now() >= expiry) access.expire(); };
+    check();
+    const timer = setInterval(check, 15_000);
+    const listener = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => { clearInterval(timer); listener.remove(); };
+  }, [session?.access, session?.profile.sessionExpiresAt]);
+
+  useEffect(() => {
+    if (native) return;
+    const changed = (event: StorageEvent) => {
+      if (event.key !== browserSessionEvent || operation.current) return;
+      current.current?.controller.abort();
+      current.current = null;
+      setSession(null);
+      setLoading(true);
+      setAttempt(value => value + 1);
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, []);
+
   function activate(profile: CitizenProfile, token?: string) {
     const controller = new AbortController();
     const access = { token, citizenId: profile.id, signal: controller.signal, expire: () => {
@@ -46,6 +95,7 @@ function useSession() {
     const next: ActiveSession = { profile, access, controller,
       alertLocation: profile.savedAlertLocation ? { source: 'saved' } : null, alertRadius: profile.alertRadiusKm };
     current.current = next;
+    cacheOfflineProfile(profile, token);
     setSavingAlertRadius(false);
     setSession(next);
   }
@@ -54,17 +104,26 @@ function useSession() {
     setLogoutPending(true);
     pendingLogout.current = access;
     try {
+      let cookieChangedElsewhere = false;
       // Keep the native credential in SecureStore until the server removes its push token.
       await AsyncStorage.setItem(logoutKey, String(access.citizenId ?? ''));
-      if (!native || access.token) await endCitizenSession(access);
+      if (!native || access.token) {
+        try { await endCitizenSession(access); }
+        catch (error) {
+          if (native || !(error instanceof ApiError) || error.kind !== 'unauthorized') throw error;
+          cookieChangedElsewhere = true;
+        }
+      }
       await Promise.all([
         native ? SecureStore.deleteItemAsync(key, storageOptions) : undefined,
+        native ? SecureStore.deleteItemAsync(offlineProfileKey, storageOptions) : undefined,
         access.citizenId ? clearCitizenSubmissions(access.citizenId) : undefined,
       ]);
       await AsyncStorage.removeItem(logoutKey);
       pendingLogout.current = null;
       setLogoutPending(false);
       setLogoutNotice('');
+      if (access.citizenId && !cookieChangedElsewhere) announceBrowserSessionChange();
     } catch {
       setLogoutNotice('Your account is hidden on this device. Reconnect and retry sign-out.');
     }
@@ -86,13 +145,25 @@ function useSession() {
           return;
         }
         if (native && !token) return;
-        const profile = await getCitizenProfile({ token, expire: () => {} }, controller.signal);
+        let profile: CitizenProfile;
+        try {
+          profile = await getCitizenProfile({ token, expire: () => {} }, controller.signal, native ? 5000 : undefined);
+        } catch (error) {
+          if (!token || !(error instanceof ApiError)
+            || !['timeout', 'unreachable', 'request-failed'].includes(error.kind)) throw error;
+          const cached = await cachedOfflineProfile(token);
+          if (!cached) throw error;
+          profile = cached;
+        }
         if (!controller.signal.aborted) activate(profile, token);
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError && error.kind === 'unauthorized') {
           if (native) {
-            try { await SecureStore.deleteItemAsync(key, storageOptions); }
+            try {
+              await SecureStore.deleteItemAsync(key, storageOptions);
+              await SecureStore.deleteItemAsync(offlineProfileKey, storageOptions);
+            }
             catch { setRestoreError('Could not clear the expired session.'); }
           }
           // Web sign-out also clears an expired or already revoked HttpOnly cookie.
@@ -122,6 +193,7 @@ function useSession() {
       }
       setLogoutNotice('');
       activate(verified.profile, verified.token);
+      announceBrowserSessionChange();
     } finally {
       operation.current = false;
     }
@@ -141,7 +213,9 @@ function useSession() {
     if (changedLocation && (!alertLocation || alertLocation.source === 'saved')) {
       alertLocation = profile.savedAlertLocation ? { source: 'saved' } : null;
     }
-    const next = { ...active, profile, alertLocation };
+    const restoredProfile = { ...profile, sessionExpiresAt: active.profile.sessionExpiresAt };
+    const next = { ...active, profile: restoredProfile, alertLocation };
+    cacheOfflineProfile(restoredProfile, active.access.token);
     current.current = next;
     setSession(next);
   }

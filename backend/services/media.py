@@ -5,7 +5,7 @@ import os
 import re
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from urllib.parse import quote
 
 from fastapi import HTTPException, Response
@@ -87,13 +87,16 @@ def _local_path(path):
 
 
 def _content_type(path):
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix in {".m4a", ".webm"} and "/voice/" in path:
+        return "audio/mp4" if suffix == ".m4a" else "audio/webm"
     mime = mimetypes.guess_type(path)[0]
     if mime in config.ALLOWED_IMAGE_TYPES or mime in config.ALLOWED_VIDEO_TYPES:
         return mime
     return "application/octet-stream"
 
 
-def save(path: str, content: bytes) -> str:
+def save(path: str, content: bytes, *, replayable: bool = False) -> str:
     _relative(path)
     if config.MEDIA_STORAGE == "supabase":
         response = _request("GET", "bucket/{bucket}")
@@ -103,11 +106,32 @@ def save(path: str, content: bytes) -> str:
             bucket = None
         if not isinstance(bucket, dict) or bucket.get("public") is not False:
             raise StorageUnavailable("Evidence storage requires a private bucket.")
-        _request("POST", f"object/{{bucket}}/{quote(path)}", content=content, content_type=_content_type(path))
+        try:
+            _request("POST", f"object/{{bucket}}/{quote(path)}", content=content, content_type=_content_type(path))
+        except StorageUnavailable:
+            # A successful object write can outlive an interrupted response or the
+            # report transaction. Adopt only an exact match at the same private key.
+            if not replayable:
+                raise
+            try:
+                if _download(PREFIX + path) != content:
+                    raise StorageUnavailable("Evidence does not match its storage key.")
+            except FileNotFoundError:
+                raise StorageUnavailable("Evidence storage is unavailable.") from None
         return PREFIX + path
     target = _local_path(path)
     try:
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if replayable:
+            with NamedTemporaryFile(dir=target.parent) as staged:
+                staged.write(content)
+                staged.flush()
+                try:
+                    os.link(staged.name, target)
+                except FileExistsError:
+                    if target.read_bytes() != content:
+                        raise StorageUnavailable("Evidence does not match its storage key.")
+            return path
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(fd, "wb") as handle:
@@ -120,9 +144,9 @@ def save(path: str, content: bytes) -> str:
     return path
 
 
-def save_evidence(path, content):
+def save_evidence(path, content, *, replayable=False):
     try:
-        return save(path, content)
+        return save(path, content, replayable=replayable)
     except StorageUnavailable:
         raise HTTPException(503, "Evidence could not be saved. Retry shortly.") from None
 
@@ -147,18 +171,18 @@ def local_evidence(reference):
         yield path
 
 
-def evidence_response(reference):
+def evidence_response(reference, *, content_type=None, missing="Photo unavailable."):
     try:
         if reference and reference.startswith(PREFIX):
-            return Response(_download(reference), media_type=_content_type(reference), headers=PRIVATE_HEADERS)
+            return Response(_download(reference), media_type=content_type or _content_type(reference), headers=PRIVATE_HEADERS)
         path = _local_path(reference)
         if path.is_file():
-            return FileResponse(path, media_type=_content_type(path.name), headers=PRIVATE_HEADERS)
+            return FileResponse(path, media_type=content_type or _content_type(path.name), headers=PRIVATE_HEADERS)
     except StorageUnavailable:
         raise HTTPException(503, "Evidence storage is temporarily unavailable.") from None
     except FileNotFoundError:
         pass
-    raise HTTPException(404, "Photo unavailable.")
+    raise HTTPException(404, missing)
 
 
 def delete_evidence(reference):

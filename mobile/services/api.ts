@@ -18,6 +18,7 @@ function defaultOrigin() {
 const configuredOrigin = Platform.OS === 'web' ? process.env.EXPO_PUBLIC_WEB_API_URL?.trim() : undefined;
 const nativeOrigin = __DEV__ && Platform.OS === 'web' ? undefined : process.env.EXPO_PUBLIC_API_URL?.trim();
 const API_URL = (configuredOrigin || nativeOrigin || defaultOrigin()).replace(/\/+$/, '');
+export const citizenApiOrigin = API_URL;
 const REQUEST_TIMEOUT_MS = 30000;
 
 export const isApiConfigured = /^https?:\/\/[^/\s]+(?::\d+)?(?:\/[^\s]*)?$/i.test(API_URL);
@@ -26,10 +27,12 @@ export type ApiErrorKind = 'cancelled' | 'unavailable' | 'unreachable' | 'timeou
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
+  readonly status?: number;
 
-  constructor(kind: ApiErrorKind, message: string) {
+  constructor(kind: ApiErrorKind, message: string, status?: number) {
     super(message);
     this.kind = kind;
+    this.status = status;
     this.name = 'ApiError';
   }
 }
@@ -49,7 +52,8 @@ export type LocationInput = (Coordinates & { label?: string }) | { village_id: n
 export type PushPreferences = { reports: boolean; nearby: boolean; proximity: boolean; saved: boolean; foreground: boolean };
 export type ProximitySeverity = 'moderate' | 'high';
 export type CitizenProfile = { id: number; name: string; email: string | null; phone: string | null; emailVerified: boolean; location: SavedLocation | null;
-  savedAlertLocation: SavedLocation | null; alertRadiusKm: AlertRadius; push: PushPreferences; wildlifeSosEnabled: boolean };
+  savedAlertLocation: SavedLocation | null; alertRadiusKm: AlertRadius; push: PushPreferences; wildlifeSosEnabled: boolean;
+  sessionExpiresAt?: string };
 export type CitizenAccess = {
   token?: string;
   citizenId?: number;
@@ -86,8 +90,8 @@ export type CommunityGuidance = {
 
 export type BackendHealth = { status: 'ok' | 'degraded'; demoMode: boolean };
 
-export async function getBackendHealth(signal?: AbortSignal): Promise<BackendHealth> {
-  const { status, demo_mode } = await request('/api/health', { signal });
+export async function getBackendHealth(signal?: AbortSignal, timeoutMs?: number): Promise<BackendHealth> {
+  const { status, demo_mode } = await request('/api/health', { signal, cache: 'no-store' }, { timeoutMs });
   if ((status !== 'ok' && status !== 'degraded') || typeof demo_mode !== 'boolean') throw invalidResponse();
   return { status, demoMode: demo_mode };
 }
@@ -167,15 +171,15 @@ export async function getCommunityGuidance(signal?: AbortSignal): Promise<Commun
   };
 }
 
-export async function submitCitizenReport(access: CitizenAccess, formData: FormData): Promise<ReportSubmissionResponse> {
-  const record = await citizenRequest(access, '/reports', { method: 'POST', body: formData }, { submission: true });
+export async function submitCitizenReport(access: CitizenAccess, formData: FormData, signal?: AbortSignal): Promise<ReportSubmissionResponse> {
+  const record = await citizenRequest(access, '/reports', { method: 'POST', body: formData, signal }, { submission: true });
   if (typeof record.message !== 'string') throw invalidResponse();
   return { ...parseIdentity(record), message: record.message };
 }
 
-export async function recoverCitizenReceipt(access: CitizenAccess, key: string, signal?: AbortSignal) {
+export async function recoverCitizenReceipt(access: CitizenAccess, key: string, signal?: AbortSignal, queued = false) {
   const body = new FormData();
-  body.append('submission_key', key);
+  body.append(queued ? 'client_submission_id' : 'submission_key', key);
   return parseIdentity(await citizenRequest(access, '/report-receipt', { method: 'POST', body, signal },
     { notFound: 'Submission has not been received.' }));
 }
@@ -252,7 +256,7 @@ export async function sendProximityTest(access: CitizenAccess, installation: str
     { notFound: 'Enable notifications on this device first.' });
 }
 
-export type SosFix = Coordinates & { accuracy_m: number; acquired_at: string };
+export type SosFix = Coordinates & { accuracy_m: number; acquired_at: string; location_source?: 'fresh' | 'recent' };
 
 export async function saveSosSettings(access: CitizenAccess, enabled: boolean, phone?: string) {
   return parseProfile(await citizenRequest(access, '/sos/settings', jsonRequest('PUT', { enabled, phone })));
@@ -270,16 +274,19 @@ export async function recoverSosReceipt(access: CitizenAccess, requestId: string
   }
 }
 
-export async function submitWildlifeSos(access: CitizenAccess, requestId: string, fix: SosFix, signal: AbortSignal) {
+export async function submitWildlifeSos(access: CitizenAccess, requestId: string, fix: SosFix | null, signal: AbortSignal,
+  eventAt?: string, callback?: string) {
   const { reference_code, submitted_at } = await citizenRequest(access, '/sos', {
-    ...jsonRequest('POST', { request_id: requestId, ...fix }), signal,
+    ...jsonRequest('POST', { request_id: requestId, ...(fix ?? { location_source: 'unavailable' }),
+      event_at: eventAt, callback_phone: callback }), signal,
   });
   if (!optionalDate(submitted_at)) throw invalidResponse();
   return requiredText(reference_code);
 }
 
-export async function getCitizenProfile(access: CitizenAccess, signal?: AbortSignal) {
-  return parseProfile(await citizenRequest(access, '/profile', { signal }));
+export async function getCitizenProfile(access: CitizenAccess, signal?: AbortSignal, timeoutMs?: number) {
+  const path = Platform.OS === 'web' ? '/profile' : '/profile?include_session_expiry=true';
+  return parseProfile(await citizenRequest(access, path, { signal }, { timeoutMs }));
 }
 
 export async function updateCitizenProfile(access: CitizenAccess, input: { name: string; phone?: string | null; location?: LocationInput }) {
@@ -356,7 +363,7 @@ export async function getCitizenEvidence(access: CitizenAccess, code: string, si
   }, { notFound: 'Photo unavailable.' });
 }
 
-type RequestContext = { submission?: boolean; notFound?: string; unavailable?: string };
+type RequestContext = { submission?: boolean; notFound?: string; unavailable?: string; timeoutMs?: number };
 
 function citizenRequest(access: CitizenAccess, path: string, init: RequestInit, context?: RequestContext) {
   return citizenResponse(access, path, { ...init, headers: { Accept: 'application/json', ...init.headers } }, readObject, context);
@@ -377,8 +384,8 @@ async function citizenResponse<T>(access: CitizenAccess, path: string, init: Req
   }
 }
 
-function request(path: string, init: RequestInit) {
-  return fetchResponse(path, { ...init, headers: { Accept: 'application/json', ...init.headers } }, readObject);
+function request(path: string, init: RequestInit, context?: RequestContext) {
+  return fetchResponse(path, { ...init, headers: { Accept: 'application/json', ...init.headers } }, readObject, context);
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -406,7 +413,7 @@ async function fetchResponse<T>(path: string, init: RequestInit, read: (response
   const timeout = setTimeout(() => {
     timedOut = true;
     cancel();
-  }, REQUEST_TIMEOUT_MS);
+  }, context?.timeoutMs ?? (context?.submission ? 120_000 : REQUEST_TIMEOUT_MS));
   try {
     const response = await fetch(`${API_URL}${path}`, { ...init, signal: controller.signal });
     if (controller.signal.aborted) throw cancellation();
@@ -417,16 +424,16 @@ async function fetchResponse<T>(path: string, init: RequestInit, read: (response
     }
 
     const value = await readJson(response);
-    if (response.status === 401) throw new ApiError('unauthorized', validationMessage(value) ?? 'Sign in again.');
+    if (response.status === 401) throw new ApiError('unauthorized', validationMessage(value) ?? 'Sign in again.', response.status);
     if (response.status === 404 && context?.notFound) throw new ApiError('not-found', context.notFound);
     if (response.status === 404 || response.status === 501 || response.status === 405) {
-      throw new ApiError('unavailable', context?.unavailable ?? 'This feature is unavailable on the configured service.');
+      throw new ApiError('unavailable', context?.unavailable ?? 'This feature is unavailable on the configured service.', response.status);
     }
     if ([400, 403, 409, 413, 415, 422].includes(response.status)) {
-      throw new ApiError('invalid-input', validationMessage(value) ?? 'Check the information you entered and try again.');
+      throw new ApiError('invalid-input', validationMessage(value) ?? 'Check the information you entered and try again.', response.status);
     }
     if ([410, 429, 502, 503].includes(response.status)) throw new ApiError('request-failed',
-      validationMessage(value) ?? 'The Forest Guard service is temporarily unavailable. Try again shortly.');
+      validationMessage(value) ?? 'The Forest Guard service is temporarily unavailable. Try again shortly.', response.status);
     throw new ApiError('request-failed', 'The Forest Guard service could not complete the request. Try again.');
   } catch (error) {
     if (cancelled()) throw cancellation();
@@ -495,7 +502,7 @@ function parseProfile(record: Record<string, unknown>): CitizenProfile {
   return { id, name: typeof name === 'string' ? name : '', phone: optionalText(phone) ?? null, emailVerified: record.email_verified === true, email: optionalText(email) ?? null, location: saved,
     savedAlertLocation: saved_alert_location === undefined ? saved : parseLocation(saved_alert_location),
     alertRadiusKm: isAlertRadius(alert_radius_km) ? alert_radius_km : 25,
-    wildlifeSosEnabled: record.wildlife_sos_enabled === true,
+    wildlifeSosEnabled: record.wildlife_sos_enabled === true, sessionExpiresAt: optionalDate(record.session_expires_at),
     push: parsePush({
       reports: record.push_reports, nearby: record.push_nearby, proximity: record.push_proximity,
       saved: record.push_proximity_saved, foreground: record.push_proximity_foreground,

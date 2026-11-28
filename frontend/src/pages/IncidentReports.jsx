@@ -101,6 +101,7 @@ export default function IncidentReports() {
           {isAdmin && r.jurisdiction_id == null && <Badge>{t('Unassigned')}</Badge>}
           {r.unread && <Badge tone="forest">{t('Unread')}</Badge>}
           {r.is_simulated && <Badge>{t('Simulated')}</Badge>}
+          {r.voice_url && <Badge>{t('Voice report')}</Badge>}
           {r.image_url && ['queued', 'processing', 'failed', 'unavailable'].includes(r.analysis_status) && <Badge>{term('analysis', r.analysis_status, analysisLabels[r.analysis_status])}</Badge>}
           <StatusBadge status={r.lifecycle_status} />
         </button>)}
