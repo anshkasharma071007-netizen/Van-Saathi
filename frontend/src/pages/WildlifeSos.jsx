@@ -28,6 +28,7 @@ export default function WildlifeSos() {
         <ShieldAlert size={21} aria-hidden="true" />
         <span className="min-w-36 flex-1"><strong className="block">{item.citizen_name}</strong>
           <span className="break-all text-xs">{item.reference_code} · {dateTime(item.submitted_at)}</span></span>
+        {item.delayed && <Badge tone="warning">{t('Delayed SOS')}</Badge>}
         <Badge tone={item.status === 'pending' ? 'danger' : item.status === 'resolved' ? 'success' : 'warning'}>{term('sosStatus', item.status)}</Badge>
       </button>)}
       {queue.data?.items.length === 0 && <p className="rounded-xl border border-line-6 bg-raised p-4 text-sm text-muted-3">{t('No SOS records found.')}</p>}
@@ -53,6 +54,7 @@ function SosDetail({ item, refresh }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [clipboard, setClipboard] = useState('')
+  const hasFix = item.lat != null && item.lon != null
   const title = useRef(null)
   useEffect(() => { title.current?.focus() }, [])
   async function update(action) {
@@ -82,27 +84,36 @@ function SosDetail({ item, refresh }) {
         <p className="break-all text-sm text-muted-3">{item.reference_code}</p></div>
       <DownloadPdf path={`/api/sos/${item.id}/pdf`} reference={item.reference_code} />
     </div>
+    {item.delayed && <Badge tone="warning">{t('Delayed SOS')}</Badge>}
+    {!hasFix && <p className="text-sm text-danger-2">{t('Emergency location unavailable. Call the citizen to confirm their location.')}</p>}
+    {hasFix && item.location_stale && <p className="text-sm text-danger-2">
+      {t(item.location_source === 'recent' ? 'Recent GPS fix from before or during activation.' : 'GPS fix from the time of activation.')}
+      {' '}{t('Call the citizen to confirm their current location.')}
+    </p>}
     <dl className="grid gap-3 text-sm sm:grid-cols-2">
       {[
         [t('Citizen name'), item.citizen_name],
         [t('Phone number'), item.contact_phone],
         [t('Jurisdiction'), item.jurisdiction || t('Central administration')],
         [t('Status'), term('sosStatus', item.status)],
-        [t('Location'), `${item.lat.toFixed(6)}, ${item.lon.toFixed(6)}`],
-        [t('Location accuracy'), t('±{meters} m', { meters: Math.round(item.accuracy_m) })],
-        [t('Location acquired'), dateTime(item.acquired_at)],
-        [t('Submitted'), dateTime(item.submitted_at)],
+        ...(hasFix ? [
+          [t('Location'), `${item.lat.toFixed(6)}, ${item.lon.toFixed(6)}`],
+          [t('Location accuracy'), t('±{meters} m', { meters: Math.round(item.accuracy_m) })],
+          [t('Location acquired'), dateTime(item.acquired_at)],
+        ] : []),
+        [t('Activated'), dateTime(item.event_at)],
+        [t('Received by server'), dateTime(item.submitted_at)],
       ].map(([label, value]) => <div key={label}><dt className="text-muted-3">{label}</dt><dd className="font-semibold text-ink">{value}</dd></div>)}
     </dl>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className="btn btn-outline" onClick={copyPhone}><Copy size={16} aria-hidden="true" />{t('Copy phone number')}</button>
       <a className="btn btn-outline" href={`tel:${item.contact_phone}`}><Phone size={16} aria-hidden="true" />{t('Call citizen')}</a>
-      <button type="button" className="btn btn-outline" aria-expanded={map} onClick={() => setMap(value => !value)}>
+      {hasFix && <button type="button" className="btn btn-outline" aria-expanded={map} onClick={() => setMap(value => !value)}>
         <MapPin size={16} aria-hidden="true" />{t(map ? 'Hide map' : 'View on map')}
-      </button>
+      </button>}
       {clipboard && <span role="status" className="text-sm">{t(clipboard)}</span>}
     </div>
-    {map && <MapView label={t('Emergency location map')} focus={[item.lat, item.lon, 14]}
+    {map && hasFix && <MapView label={t('Emergency location map')} focus={[item.lat, item.lon, 14]}
       selectedPosition={item} showLegend={false} height="300px" />}
     <div>
       <h3 className="font-semibold text-ink">{t('Activity history')}</h3>

@@ -12,11 +12,12 @@ import { CitizenPushCoordinator } from '@/citizen-push';
 import { CitizenNotificationsProvider } from '@/citizen-notifications';
 import { Feedback } from '@/components/Feedback';
 import { Screen } from '@/components/Screen';
+import { SubmissionQueueProvider } from '@/submission-context';
 import { WildlifeSosProvider } from '@/components/WildlifeSos';
 
 export default function RootLayout() {
   useFrameworkReady();
-  return <LanguageProvider><ThemeProvider><CitizenProvider><WildlifeSosProvider><AppShell /></WildlifeSosProvider></CitizenProvider></ThemeProvider></LanguageProvider>;
+  return <LanguageProvider><ThemeProvider><CitizenProvider><SubmissionQueueProvider><WildlifeSosProvider><AppShell /></WildlifeSosProvider></SubmissionQueueProvider></CitizenProvider></ThemeProvider></LanguageProvider>;
 }
 
 function AppShell() {
@@ -54,6 +55,7 @@ function AppShell() {
           <Stack.Screen name="report-detail" />
           <Stack.Screen name="warning-detail" />
           <Stack.Screen name="all-reports" />
+          <Stack.Screen name="pending-submissions" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="profile-settings" />

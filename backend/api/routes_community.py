@@ -5,12 +5,12 @@ import io
 import json
 from uuid import UUID
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, literal_column, or_, select, text, update
 from sqlalchemy.orm import Session, selectinload
@@ -27,6 +27,7 @@ from backend.models.entities import Citizen, CitizenNotification
 from backend.services.proximity import public_incident_alerts, VILLAGE_UNCERTAINTY_M
 from backend.services.geography import geographic_point, jurisdiction_at, lock_routing, postgis
 from backend.services.media import evidence_response, save_evidence
+from backend.services.voice_evidence import VoiceEvidence, read_voice
 from backend.services.alerts import public_summary
 from backend.services.incident_lifecycle import ACTIVE_ALERTS, lifecycle_status
 from backend.services.serializers import iso, serialize_village, species_info, village_identity
@@ -323,25 +324,38 @@ def submit_citizen_report(
     lat: float | None = Form(default=None),
     lon: float | None = Form(default=None),
     label: LocationLabel | None = Form(default=None),
-    submission_key: UUID = Form(...),
+    submission_key: UUID | None = Form(default=None),
+    client_submission_id: UUID | None = Form(default=None),
+    event_at: AwareDatetime | None = Form(default=None),
+    location_acquired_at: AwareDatetime | None = Form(default=None),
+    location_accuracy_m: float | None = Form(default=None, gt=0, allow_inf_nan=False),
     image: UploadFile | None = File(default=None),
+    voice: UploadFile | None = File(default=None),
     citizen: Citizen = Depends(onboarded_citizen),
     db: Session = Depends(get_db),
 ) -> dict:
     title = title.strip()
     if not title:
         raise HTTPException(400, "Enter a report title.")
+    if (submission_key is None) == (client_submission_id is None):
+        raise HTTPException(422, "Provide one report submission identifier.")
+    if (location_acquired_at is not None or location_accuracy_m is not None) and lat is None:
+        raise HTTPException(422, "Location fix details require GPS coordinates.")
     return _persist_report(db, category=category, species=species, description=description.strip(), title=title,
                            reporter_name=citizen.name, contact=citizen.contact_phone, citizen_id=citizen.id,
                            village_code=village_code, village_id=village_id, lat=lat, lon=lon, submission_key=submission_key, image=image,
-                           location_label=label)
+                           location_label=label, client_submission_id=client_submission_id,
+                           event_at=event_at, location_acquired_at=location_acquired_at,
+                           location_accuracy_m=location_accuracy_m, voice=read_voice(voice) if voice else None)
 
 
 def _persist_report(
     db: Session, *, category: str, species: str, description: str, reporter_name: str, contact: str | None,
     village_code: str | None, village_id: int | None, lat: float | None, lon: float | None, submission_key: UUID | None,
     image: UploadFile | None, title: str | None = None, citizen_id: int | None = None,
-    location_label: str | None = None,
+    location_label: str | None = None, client_submission_id: UUID | None = None,
+    event_at: datetime | None = None, location_acquired_at: datetime | None = None,
+    location_accuracy_m: float | None = None, voice: VoiceEvidence | None = None,
 ) -> dict:
     species = normalize_report_animal(species)
     if category not in {"sighting", "conflict"} or species not in REPORT_ANIMALS:
@@ -358,6 +372,8 @@ def _persist_report(
 
     content, extension = _read_photo(image) if image else (None, None)
     key = str(submission_key) if submission_key else None
+    client_id = str(client_submission_id) if client_submission_id else None
+    keyed = key is not None or client_id is not None
     fields = dict(category=category, species=species, description=description, reporter_name=reporter_name,
                   contact=contact, lat=lat, lon=lon, village_id=village.id if village else None)
     # Keep the legacy digest stable. Profile edits must not change a citizen's retry fingerprint.
@@ -366,38 +382,56 @@ def _persist_report(
     } | {"title": title}
     if location_label is not None:
         digest_fields["location_label"] = location_label
+    timing = {name: value.astimezone(timezone.utc).replace(tzinfo=None) for name, value in
+              (("event_at", event_at), ("location_acquired_at", location_acquired_at)) if value is not None}
+    digest_fields.update({name: value.isoformat() for name, value in timing.items()})
+    if location_accuracy_m is not None:
+        digest_fields["location_accuracy_m"] = location_accuracy_m
+    if voice:
+        digest_fields["voice"] = voice.digest
     digest = hashlib.sha256(json.dumps([digest_fields, hashlib.sha256(content).hexdigest() if content else None],
                                        sort_keys=True).encode()).hexdigest()
 
     def replay():
-        existing = db.scalar(select(SightingReport).where(SightingReport.submission_key == key))
+        scope = (SightingReport.citizen_id == citizen_id, SightingReport.client_submission_id == client_id) if client_id else (
+            SightingReport.submission_key == key,
+        )
+        existing = db.scalar(select(SightingReport).where(*scope))
         if existing and (existing.citizen_id != citizen_id or existing.submission_digest != digest):
             raise HTTPException(409, "This submission key was already used for a different report.")
         return _receipt(existing) if existing else None
 
-    if key and (previous := replay()):
+    if keyed and (previous := replay()):
         return previous
-    relative = f"community/{secrets.token_hex(16)}.{extension}" if content else None
+    object_key = hashlib.sha256(f"{citizen_id}:{client_id or key}:{digest}".encode()).hexdigest() if keyed else secrets.token_hex(16)
+    relative = f"community/{object_key}.{extension}" if content else None
     lock_routing(db, shared=True)
     incident_lat, incident_lon = (lat, lon) if lat is not None else (village.lat, village.lon)
     simulated = config.demo_jurisdictions_allowed()
     jurisdiction_id = db.scalar(select(jurisdiction_at(db, incident_lat, incident_lon, demo=simulated)))
     report = SightingReport(**fields, citizen_id=citizen_id, jurisdiction_id=jurisdiction_id,
                             title=title, status="pending", is_simulated=simulated, location_label=location_label,
-                            reference_code=_reference(db, key is not None),
-                            submission_key=key, submission_digest=digest if key else None,
+                            reference_code=_reference(db, keyed),
+                            submission_key=key, client_submission_id=client_id, submission_digest=digest if keyed else None,
+                            **timing, location_accuracy_m=location_accuracy_m,
                             analysis_status="queued" if relative else "no_photo")
     try:
         db.add(report)
         db.flush()
     except IntegrityError:
         db.rollback()
-        if key and (previous := replay()):
+        if keyed and (previous := replay()):
             return previous
         raise
 
     if relative:
-        report.image_path = save_evidence(relative, content)
+        report.image_path = save_evidence(relative, content, replayable=keyed)
+    if voice:
+        stored_digest = hashlib.sha256(voice.content).hexdigest()
+        report.audio_path = save_evidence(f"community/voice/{object_key}-{stored_digest}.{voice.extension}",
+                                          voice.content, replayable=True)
+        report.audio_content_type = voice.content_type
+        report.audio_duration_ms = voice.duration_ms
     # A connection failure during COMMIT has an ambiguous outcome. Keep the evidence
     # available for a committed row; the retry key resolves the request on reconnect.
     db.commit()
@@ -410,8 +444,18 @@ def recover_receipt(submission_key: UUID = Form(...), db: Session = Depends(get_
 
 
 @citizen_router.post("/report-receipt")
-def recover_citizen_receipt(submission_key: UUID = Form(...), citizen: Citizen = Depends(onboarded_citizen),
+def recover_citizen_receipt(submission_key: UUID | None = Form(default=None),
+                            client_submission_id: UUID | None = Form(default=None),
+                            citizen: Citizen = Depends(onboarded_citizen),
                             db: Session = Depends(get_db)):
+    if (submission_key is None) == (client_submission_id is None):
+        raise HTTPException(422, "Provide one report submission identifier.")
+    if client_submission_id:
+        report = db.scalar(select(SightingReport).where(SightingReport.citizen_id == citizen.id,
+                                                        SightingReport.client_submission_id == str(client_submission_id)))
+        if not report:
+            raise HTTPException(404, "Submission has not been received.")
+        return _receipt(report)
     return _recover_receipt(db, submission_key, citizen.id)
 
 

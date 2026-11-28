@@ -324,3 +324,37 @@ ON TABLE public.citizens TO forest_guard_app;
 ```
 
 For local PostgreSQL, apply migrations and grants with `.venv/bin/python -m tools.init_database --admin-user <owner>`, using the existing database and passfile settings. The SOS endpoint routes through the saved operational PostGIS jurisdictions. Coordinates outside them go to central administration. Ordinary reports and proximity warnings use their existing workflow.
+
+### Offline reporting and voice evidence
+
+Revision `0013` adds per-citizen report submission IDs, report capture and GPS fix metadata, and private voice references to `sighting_reports`. It adds SOS activation time and GPS source to `wildlife_sos` and permits a missing SOS fix. The existing receipt timestamps, report ownership, routing and history stay in place. A locationless SOS goes to central administration. An SOS never publishes a public warning.
+
+Install PyAV through `requirements-core.txt` and migrate as the existing database owner. For Supabase, use the existing ignored private cloud profile and owner passfile.
+
+```sh
+.venv/bin/python -m pip install -r requirements-core.txt
+env -u PGPASSWORD FOREST_GUARD_DB_MODE=cloud \
+  FOREST_GUARD_MIGRATION_USER='postgres.<project-ref>' \
+  FOREST_GUARD_MIGRATION_PASSFILE="$PWD/.forest-guard-local/supabase-owner.pgpass" \
+  .venv/bin/alembic -x owner=1 upgrade 0013
+```
+
+The runtime needs `SELECT, INSERT, UPDATE` on `public.sighting_reports` and `public.wildlife_sos`, plus its existing sequence access for `sighting_reports.id` and read access to `public.alembic_version`. Existing table-level grants cover all new columns. Revision `0013` creates no table or sequence. If the deployment uses column-level grants, run the following as owner using its existing runtime role name.
+
+```sql
+GRANT SELECT (client_submission_id, event_at, location_acquired_at, location_accuracy_m,
+              audio_path, audio_content_type, audio_duration_ms),
+      INSERT (client_submission_id, event_at, location_acquired_at, location_accuracy_m,
+              audio_path, audio_content_type, audio_duration_ms),
+      UPDATE (audio_path, audio_content_type, audio_duration_ms)
+ON TABLE public.sighting_reports TO forest_guard_app;
+
+GRANT SELECT (event_at, location_source), INSERT (event_at, location_source)
+ON TABLE public.wildlife_sos TO forest_guard_app;
+```
+
+For local PostgreSQL, use the existing `tools.init_database` command and connection settings. After migration, restart the configured API and check that `alembic heads` shows `0013` and `/api/health` reports `"database":"ok"`.
+
+The API decodes uploaded audio to verify its codec and duration. It accepts up to 2 MiB of AAC in M4A or Opus in WebM and allows one second of encoding tolerance beyond the mobile 60-second cap. Browser recordings are remuxed for seeking without re-encoding the audio. The private Supabase bucket needs to accept `audio/mp4` and `audio/webm` if it enforces a MIME allowlist. Keep the existing server-only storage credentials and private bucket. The authenticated, jurisdiction-scoped `GET /api/reports/{id}/voice` serves playback and downloads. PDFs contain the report reference and audio duration so officers can find the recording in the website.
+
+Evidence object names are stable across retries of the same submission and content. A stored object can survive a failed database transaction so the next retry can reuse it. If someone abandons the submission before the retry succeeds, an unreferenced object may remain. Reconcile storage against both saved photo and audio references before removing such objects, and allow for in-flight uploads and recently retried submissions.

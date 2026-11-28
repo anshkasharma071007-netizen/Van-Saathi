@@ -6,7 +6,9 @@ import { useLanguage } from '@/i18n';
 import { useAppActive } from '@/hooks/useAppActive';
 import { newRequestId } from '@/services/request-id';
 import { getEmergencyFix, sosTile } from '@/services/wildlife-sos';
-import { ApiError, recoverSosReceipt, submitWildlifeSos, type CitizenAccess } from '@/services/api';
+import { useSubmissionQueue } from '@/submission-context';
+import { canRemoveSubmission } from '@/services/submission-queue';
+import type { CitizenAccess } from '@/services/api';
 import { Feedback, SupportingText } from './Feedback';
 import { PrimaryButton, SecondaryButton } from './PrimaryButton';
 import { Screen } from './Screen';
@@ -38,16 +40,15 @@ function SosModal({ requestId, close }: { requestId: string; close: () => void }
   const { t } = useLanguage();
   const { profile, loading, restoreError, retry, access } = useCitizen();
   const [shown, setShown] = useState(Platform.OS === 'web');
-  const [sending, setSending] = useState(false);
   const canSend = profile?.wildlifeSosEnabled && profile.phone;
-  return <Modal animationType="none" onShow={() => setShown(true)} onRequestClose={() => { if (!sending) close(); }}>
+  return <Modal animationType="none" onShow={() => setShown(true)} onRequestClose={close}>
     <Screen header={<ScreenHeader title={t('Wildlife SOS')} />}>
       <Surface>
         {loading ? <Feedback title={t('Restoring your session…')} kind="loading" />
           : restoreError ? <Feedback title={t('Could not restore your session')} detail={restoreError} kind="error" retry={retry} />
           : !profile ? <Feedback title={t('SOS not delivered')} detail={t('Sign in to your citizen account.')} kind="error" />
           : !canSend ? <Feedback title={t('SOS not delivered')} detail={t('Set up Wildlife SOS and add a mobile number first.')} kind="error" />
-          : shown && <SosAttempt key={profile.id} requestId={requestId} access={access} setSending={setSending} close={close} />}
+          : shown && <SosAttempt key={profile.id} requestId={requestId} access={access} callback={profile.phone!} close={close} />}
         {(!canSend || loading || restoreError) && <SecondaryButton label={t('Close')} onPress={close} />}
         <SupportingText>{t('Move to safety and contact official emergency services if you are in danger. A response is not guaranteed.')}</SupportingText>
       </Surface>
@@ -55,109 +56,99 @@ function SosModal({ requestId, close }: { requestId: string; close: () => void }
   </Modal>;
 }
 
-type Status = { kind: 'waiting' } | { kind: 'locating'; seconds: number } | { kind: 'sending' }
-  | { kind: 'delivered'; reference: string } | { kind: 'error'; message: string; unconfirmed: boolean };
-
-function SosAttempt({ requestId, access, setSending, close }: {
-  requestId: string; access: CitizenAccess; setSending: (sending: boolean) => void; close: () => void;
+function SosAttempt({ requestId, access, callback, close }: {
+  requestId: string; access: CitizenAccess; callback: string; close: () => void;
 }) {
   const { t } = useLanguage();
   const foreground = useAppActive();
-  const [status, setStatus] = useState<Status>({ kind: 'waiting' });
+  const queue = useSubmissionQueue();
+  const enqueue = useRef(queue.enqueue);
+  enqueue.current = queue.enqueue;
+  const callbackAtActivation = useRef(callback);
+  const saved = queue.items.find(item => item.id === requestId && item.kind === 'sos');
+  const [saving, setSaving] = useState(false);
+  const [seconds, setSeconds] = useState(3);
+  const [message, setMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const running = useRef<{ attempt: number; controller: AbortController } | null>(null);
-  const completed = useRef(-1);
-  const possiblyDelivered = useRef(false);
+  const [started, setStarted] = useState(false);
+  const [savedLocally, setSavedLocally] = useState(false);
+  const [locationSource, setLocationSource] = useState<'fresh' | 'recent' | 'unavailable'>();
+  const running = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!foreground || running.current || completed.current === attempt) return;
+    if (!foreground || started || savedLocally || message) return;
     const controller = new AbortController();
-    running.current = { attempt, controller };
-    let requestStarted = false;
-    let timer: ReturnType<typeof setInterval>;
-    let finishCountdown: ReturnType<typeof setTimeout>;
-    let interrupted = false;
-    const appState = AppState.addEventListener('change', state => {
-      if (state !== 'active' && !requestStarted) {
-        interrupted = true;
-        controller.abort();
-      }
-    });
-    setStatus({ kind: 'locating', seconds: 3 });
+    running.current = controller;
+    setStarted(true);
+    const clock = Date.now();
+    const deadline = clock + 3000;
     if (Platform.OS !== 'web') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
-    const nextSend = Date.now() + 3000;
-    const countdown = new Promise<void>(resolve => {
-      timer = setInterval(() => setStatus({ kind: 'locating', seconds: Math.max(0, Math.ceil((nextSend - Date.now()) / 1000)) }), 200);
-      finishCountdown = setTimeout(() => {
-        clearInterval(timer);
-        setStatus({ kind: 'locating', seconds: 0 });
-        resolve();
-      }, 3000);
+    const ticker = setInterval(() => setSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))), 200);
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = new Promise<void>(resolve => {
+      timer = setTimeout(resolve, 3000);
       controller.signal.addEventListener('abort', () => resolve(), { once: true });
     });
-    async function send() {
-      if (possiblyDelivered.current) {
-        const reference = await recoverSosReceipt(access, requestId, controller.signal);
-        if (controller.signal.aborted) return;
-        if (reference) {
-          setStatus({ kind: 'delivered', reference });
-          return;
-        }
-      }
-      const [fix] = await Promise.all([getEmergencyFix(controller.signal), countdown]);
-      if (controller.signal.aborted) return;
-      if (AppState.currentState && AppState.currentState !== 'active') {
-        interrupted = true;
-        return;
-      }
-      requestStarted = true;
-      possiblyDelivered.current = true;
-      setSending(true);
-      setStatus({ kind: 'sending' });
-      const reference = await submitWildlifeSos(access, requestId, fix, controller.signal);
-      if (!controller.signal.aborted) setStatus({ kind: 'delivered', reference });
-    }
-    void send().catch(error => {
-      if (controller.signal.aborted) return;
-      if (requestStarted && error instanceof ApiError && error.kind === 'invalid-input') {
-        possiblyDelivered.current = false;
-      }
-      setStatus({ kind: 'error', message: error instanceof Error ? error.message : '', unconfirmed: possiblyDelivered.current });
-    }).finally(() => {
-      clearInterval(timer);
-      clearTimeout(finishCountdown);
-      appState.remove();
-      if (running.current?.controller !== controller) return;
-      running.current = null;
-      completed.current = attempt;
-      setSending(false);
-      if (interrupted) setStatus({ kind: 'error', message: 'Keep Forest Guard open while sending an SOS.', unconfirmed: possiblyDelivered.current });
+    const foregroundListener = AppState.addEventListener('change', state => {
+      if (state === 'active') return;
+      controller.abort();
+      setMessage('Keep Forest Guard open while saving an SOS.');
     });
-  }, [access, attempt, foreground, requestId, setSending]);
+    void Promise.all([getEmergencyFix(controller.signal).catch(() => null), wait])
+      .then(async ([fix]) => {
+        if (controller.signal.aborted || access.signal?.aborted) return;
+        setLocationSource(fix ? fix.location_source ?? 'fresh' : 'unavailable');
+        setSaving(true);
+        await enqueue.current({ kind: 'sos', fix, callback: callbackAtActivation.current }, requestId, new Date(clock).toISOString());
+        if (!controller.signal.aborted) setSavedLocally(true);
+      }).catch(() => {
+        if (!controller.signal.aborted) setMessage('Could not save the SOS on this device.');
+      }).finally(() => {
+        clearInterval(ticker);
+        clearTimeout(timer);
+        foregroundListener.remove();
+        if (!controller.signal.aborted) setSaving(false);
+      });
+  }, [access, attempt, foreground, message, requestId, savedLocally, started]);
 
-  useEffect(() => () => {
-    running.current?.controller.abort();
-    running.current = null;
-    setSending(false);
-  }, [setSending]);
+  useEffect(() => () => running.current?.abort(), []);
 
-  const cancel = () => {
-    running.current?.controller.abort();
+  const closeAttempt = () => {
+    running.current?.abort();
     close();
   };
-  if (status.kind === 'sending') return <Feedback title={t('Sending SOS…')} kind="loading" />;
-  if (status.kind === 'delivered') return <>
-    <Feedback title={t('SOS delivered')} detail={t('Emergency reference: {reference}', { reference: status.reference })} />
-    <SecondaryButton label={t('Close')} onPress={close} />
+
+  if (saved?.reference) return <>
+    <Feedback title={t('SOS delivered')} detail={t('Emergency reference: {reference}', { reference: saved.reference })} />
+    {locationSource === 'unavailable' && <SupportingText>{t('No GPS fix was available for this SOS.')}</SupportingText>}
+    {locationSource === 'recent' && <SupportingText>{t('A recent GPS fix was saved for this SOS.')}</SupportingText>}
+    <SecondaryButton label={t('Close')} onPress={closeAttempt} />
   </>;
-  if (status.kind === 'error') return <>
-    <Feedback title={t(status.unconfirmed ? 'SOS delivery could not be confirmed' : 'SOS not delivered')} detail={status.message} kind="error" />
-    <PrimaryButton label={t('Retry SOS')} onPress={() => setAttempt(value => value + 1)} />
-    <SecondaryButton label={t('Close')} onPress={close} />
+  if (saved?.kind === 'sos' || savedLocally) {
+    const sending = queue.sending === requestId;
+    return <>
+      <Feedback title={t(sending ? 'Sending SOS…' : saved?.mayHaveSent
+        ? 'SOS delivery could not be confirmed' : 'SOS saved — not delivered')} kind={sending ? 'loading' : 'error'} />
+      <SupportingText>{t('Do not rely on an unconfirmed SOS for immediate assistance.')}</SupportingText>
+      {saved?.kind === 'sos' && !saved.fix && <SupportingText>{t('No GPS fix was available for this SOS.')}</SupportingText>}
+      {saved?.kind === 'sos' && saved.fix?.location_source === 'recent' && <SupportingText>{t('A recent GPS fix was saved for this SOS.')}</SupportingText>}
+      {!sending && saved?.state !== 'action' && <SupportingText>{t('Forest Guard will try again when the service is reachable.')}</SupportingText>}
+      {!sending && saved?.error && <Feedback title={t('Check your SOS')} detail={saved.error} kind="error" />}
+      {!sending && saved?.state !== 'sending' && saved && <PrimaryButton label={t('Retry SOS')} onPress={() => void queue.retry(saved)} />}
+      {saved && canRemoveSubmission(saved) && <SecondaryButton label={t('Cancel pending SOS')} onPress={() => {
+        void queue.cancel(requestId).then(cancelled => { if (cancelled) closeAttempt(); });
+      }} />}
+      <SecondaryButton label={t('Close')} onPress={closeAttempt} />
+    </>;
+  }
+  if (message) return <>
+    <Feedback title={t('SOS not delivered')} detail={message} kind="error" />
+    <PrimaryButton label={t('Retry SOS')} onPress={() => { setSeconds(3); setMessage(''); setStarted(false); setAttempt(value => value + 1); }} />
+    <SecondaryButton label={t('Close')} onPress={closeAttempt} />
   </>;
+  if (saving) return <Feedback title={t('Saving SOS on this device…')} kind="loading" />;
   return <>
     <Feedback title={t('Acquiring current location…')} kind="loading" />
-    <SecondaryButton label={status.kind === 'locating' && status.seconds
-      ? t('Cancel SOS ({seconds})', { seconds: status.seconds }) : t('Cancel SOS')} onPress={cancel} />
+    <SecondaryButton label={seconds ? t('Cancel SOS ({seconds})', { seconds }) : t('Cancel SOS')} onPress={closeAttempt} />
   </>;
 }

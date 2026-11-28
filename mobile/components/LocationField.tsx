@@ -10,13 +10,13 @@ import { Surface } from '@/components/Surface';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { RiskMapSurface } from '@/components/RiskMapSurface';
 import { TextAction } from '@/components/TextAction';
-import { getCurrentCoordinates, LocationPermissionError, openLocationSettings } from '@/services/device-location';
+import { getCurrentLocationFix, LocationPermissionError, openLocationSettings } from '@/services/device-location';
 import { reverseCitizenLocation, searchCitizenPlaces, type Coordinates, type LocationInput,
   type Place, type SavedLocation } from '@/services/api';
 import { spacing, useTheme } from '@/theme';
 
 type Method = 'gps' | 'search' | 'map';
-export type LocationChoice = SavedLocation;
+export type LocationChoice = SavedLocation & { accuracyM?: number; acquiredAt?: string };
 
 export function locationInput(value: LocationChoice): LocationInput {
   return value.type === 'gps' ? { lat: value.lat, lon: value.lon, label: value.label } : { village_id: value.village.id };
@@ -48,7 +48,7 @@ export function LocationField({ label, value, onChange, disabled, onLocating }: 
   const { colors } = useTheme();
   const initialCenter = value ?? profile?.location ?? india;
   const [method, setMethod] = useState<Method | null>(null);
-  const [candidate, setCandidate] = useState<Place | null>(null);
+  const [candidate, setCandidate] = useState<(Place & Pick<LocationChoice, 'accuracyM' | 'acquiredAt'>) | null>(null);
   const [camera, setCamera] = useState({ center: initialCenter, zoom: initialCenter === india ? 5 : 14, recenter: 0 });
   const [text, setText] = useState('');
   const [search, setSearch] = useState<{ text: string; mode: 'autocomplete' | 'search'; revision: number } | null>(null);
@@ -89,12 +89,14 @@ export function LocationField({ label, value, onChange, disabled, onLocating }: 
     setCamera(previous => ({ center: point, zoom: 15, recenter: previous.recenter + 1 }));
   }
 
-  async function labelPoint(point: Coordinates, controller: AbortController) {
+  async function labelPoint(point: Coordinates & Pick<LocationChoice, 'accuracyM' | 'acquiredAt'>, controller: AbortController) {
     const fallback = pointLabel(point);
     setCandidate({ ...point, label: fallback });
     try {
       const name = await reverseCitizenLocation(access, point, controller.signal);
-      if (!controller.signal.aborted && name) setCandidate({ ...point, label: name });
+      if (!controller.signal.aborted && name) {
+        setCandidate(previous => previous?.label === fallback ? { ...previous, label: name } : previous);
+      }
     } catch {
       // The selected coordinates remain usable when reverse geocoding is unavailable.
     }
@@ -106,10 +108,10 @@ export function LocationField({ label, value, onChange, disabled, onLocating }: 
     setLocating(true);
     onLocating?.(true);
     try {
-      const point = await getCurrentCoordinates();
+      const point = await getCurrentLocationFix();
       if (controller.signal.aborted) return;
       showPoint(point);
-      await labelPoint(point, controller);
+      void labelPoint(point, controller);
     } catch (failure) {
       if (controller.signal.aborted) return;
       setSettings(failure instanceof LocationPermissionError && !failure.canAskAgain && Platform.OS !== 'web');
@@ -135,7 +137,7 @@ export function LocationField({ label, value, onChange, disabled, onLocating }: 
     if (next === 'map' && !value && !profile?.location) setCamera(previous => ({ ...previous, zoom: 5 }));
   }
 
-  async function pickPoint(point: Coordinates) {
+  function pickPoint(point: Coordinates) {
     if (disabled) return;
     selection.current?.abort();
     const controller = new AbortController();
@@ -143,13 +145,9 @@ export function LocationField({ label, value, onChange, disabled, onLocating }: 
     setMethod('map');
     setError('');
     setSettings(false);
-    setLocating(true);
-    onLocating?.(true);
-    await labelPoint(point, controller);
-    if (!controller.signal.aborted) {
-      setLocating(false);
-      onLocating?.(false);
-    }
+    setLocating(false);
+    onLocating?.(false);
+    void labelPoint(point, controller);
   }
 
   function searchFor(input: string, mode: 'autocomplete' | 'search') {
@@ -200,6 +198,7 @@ export function LocationField({ label, value, onChange, disabled, onLocating }: 
       <PrimaryButton label={t('Confirm location')} disabled={disabled || locating || !candidate.label.trim()}
         onPress={() => {
           if (!method) return;
+          selection.current?.abort();
           onChange({ ...candidate, type: 'gps', label: candidate.label.trim() }, method);
           setMethod(null);
           setCandidate(null);

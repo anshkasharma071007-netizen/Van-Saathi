@@ -26,7 +26,7 @@ export async function getEmergencyFix(signal: AbortSignal): Promise<SosFix> {
       ...(Platform.OS === 'web' && { maximumAge: 0 }),
       ...(Platform.OS === 'android' && { timeInterval: 0 }),
     };
-    const { coords, timestamp } = await Promise.race([
+    const position = await Promise.race([
       Location.getCurrentPositionAsync(options),
       new Promise<never>((_, reject) => {
         abort = () => reject(new Error('The request was cancelled.'));
@@ -34,13 +34,26 @@ export async function getEmergencyFix(signal: AbortSignal): Promise<SosFix> {
         timer = setTimeout(() => reject(new Error('Could not get a current location. Move to a safe spot and retry.')), 18000);
       }),
     ]);
-    if (coords.accuracy == null || coords.accuracy <= 0 || coords.accuracy > 10000
-      || !Number.isFinite(timestamp) || timestamp < requestedAt) {
-      throw new Error('Could not get a current location. Move to a safe spot and retry.');
-    }
-    return { lat: coords.latitude, lon: coords.longitude, accuracy_m: coords.accuracy, acquired_at: new Date(timestamp).toISOString() };
+    const fresh = validFix(position, requestedAt, 'fresh');
+    if (fresh) return fresh;
+  } catch (error) {
+    if (signal.aborted) throw error;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', abort);
   }
+  if (Platform.OS !== 'web' && !signal.aborted) {
+    const recent = await Location.getLastKnownPositionAsync({ maxAge: 60000, requiredAccuracy: 1000 }).catch(() => null);
+    const fallback = recent && validFix(recent, Date.now() - 60000, 'recent');
+    if (fallback) return fallback;
+  }
+  throw new Error('Could not get a current location. Move to a safe spot and retry.');
+}
+
+function validFix({ coords, timestamp }: Location.LocationObject, earliest: number,
+  location_source: 'fresh' | 'recent'): SosFix | null {
+  if (coords.accuracy == null || coords.accuracy <= 0 || coords.accuracy > 10000
+    || !Number.isFinite(timestamp) || timestamp < earliest) return null;
+  return { lat: coords.latitude, lon: coords.longitude, accuracy_m: coords.accuracy,
+    acquired_at: new Date(timestamp).toISOString(), location_source };
 }

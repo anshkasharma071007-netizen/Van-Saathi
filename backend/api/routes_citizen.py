@@ -20,7 +20,7 @@ from backend.api.deps import security
 from backend.database.session import get_db
 from backend.models.entities import Citizen, CitizenSession, utcnow
 from backend.services.citizen_email import normalize_email, request_code, verify_code
-from backend.services.serializers import village_identity
+from backend.services.serializers import iso, village_identity
 from backend.services.villages import resolve_village, village_center
 from geospatial.mapping import valid_coordinates
 
@@ -235,20 +235,23 @@ def _start_session(db, citizen, transport, request, response, auth_method):
         db.execute(delete(CitizenSession).where(CitizenSession.token_hash == _token_hash(previous)))
     db.execute(delete(CitizenSession).where(CitizenSession.citizen_id == citizen.id, CitizenSession.expires_at <= now))
     token = secrets.token_urlsafe(32)
-    db.add(CitizenSession(token_hash=_token_hash(token), citizen=citizen, auth_method=auth_method,
-                          expires_at=now + timedelta(seconds=SESSION_SECONDS)))
+    expires_at = now + timedelta(seconds=SESSION_SECONDS)
+    db.add(CitizenSession(token_hash=_token_hash(token), citizen=citizen, auth_method=auth_method, expires_at=expires_at))
     profile = _profile(citizen)
     db.commit()
     if transport == "cookie":
         response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/api/citizen", httponly=True,
                             secure=config.APP_ENV != "development", samesite="strict")
         return {"profile": profile}
-    return {"profile": profile, "token": token}
+    return {"profile": {**profile, "session_expires_at": iso(expires_at)}, "token": token}
 
 
 @router.get("/profile")
-def profile(citizen: Citizen = Depends(get_citizen)):
-    return _profile(citizen)
+def profile(include_session_expiry: bool = False, session: CitizenSession = Depends(_session)):
+    profile = _profile(session.citizen)
+    if include_session_expiry:
+        profile["session_expires_at"] = iso(session.expires_at)
+    return profile
 
 
 @router.put("/profile")
