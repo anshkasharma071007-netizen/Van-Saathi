@@ -1,19 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { uuid } from 'expo';
-import { Platform } from 'react-native';
+import { newRequestId } from './request-id';
 import { recoverCitizenReceipt, type CitizenAccess } from './api';
 
 const legacyKey = 'forest-guard-ai.report-references';
 const citizenPrefix = (id: number) => `forest-guard.citizen-drafts.${id}.`;
 
-function newKey() {
-  if (Platform.OS !== 'web' || typeof crypto.randomUUID === 'function') return uuid.v4();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
-}
 
 let pendingWrite = Promise.resolve();
 
@@ -33,7 +25,7 @@ export function submissionKey(draft: string, citizenId: number, signal: AbortSig
       if (await AsyncStorage.getItem(storageKey) === uuid.v5(draft, key)) return key;
     }
     if (signal.aborted) throw new Error('Sign in again to submit a report.');
-    const key = newKey();
+    const key = newRequestId();
     await AsyncStorage.setItem(prefix + key, uuid.v5(draft, key));
     return key;
   });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import api, { errorMessage } from '../api/client'
 
-export function useApi(path, { deps = [], enabled = true, interval = 0 } = {}) {
+export function useApi(path, { deps = [], enabled = true, interval = 0, pollWhenHidden = false } = {}) {
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(Boolean(enabled && path))
   const [error, setError] = useState(null)
@@ -25,7 +25,7 @@ export function useApi(path, { deps = [], enabled = true, interval = 0 } = {}) {
     function fetchData(manual = true) {
       if (controller.signal.aborted || request) return request
       clearTimeout(timer)
-      if (!manual && document.visibilityState === 'hidden') {
+      if (!manual && !pollWhenHidden && document.visibilityState === 'hidden') {
         schedule()
         return undefined
       }
@@ -57,7 +57,7 @@ export function useApi(path, { deps = [], enabled = true, interval = 0 } = {}) {
       if (interval) document.removeEventListener('visibilitychange', refreshOnFocus)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, enabled, interval, ...deps])
+  }, [path, enabled, interval, pollWhenHidden, ...deps])
 
   const current = result?.path === path && enabled ? result : null
   return { data: current?.data ?? null, updatedAt: current?.updatedAt, loading, error, reload }

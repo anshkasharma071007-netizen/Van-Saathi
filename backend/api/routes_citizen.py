@@ -119,6 +119,7 @@ def saved_alert_location(citizen: Citizen) -> dict | None:
 
 def _profile(citizen: Citizen) -> dict:
     return {"id": citizen.id, "phone": citizen.contact_phone, "name": citizen.name, "email": citizen.login_email or citizen.email,
+            "wildlife_sos_enabled": citizen.wildlife_sos_enabled,
             "location": saved_location(citizen, approximate=True), "alert_radius_km": citizen.alert_radius_km,
             "saved_alert_location": saved_alert_location(citizen), "push_reports": citizen.push_reports,
             "push_nearby": citizen.push_nearby, "push_proximity": citizen.push_proximity,
@@ -268,6 +269,8 @@ def update_profile(payload: ProfileUpdate, citizen: Citizen = Depends(get_citize
     if "phone" in payload.model_fields_set and payload.phone != citizen.contact_phone:
         phone = (payload.phone or "").strip().removeprefix("+91")
         citizen.contact_phone = _normalize_phone(phone) if phone else None
+        if not citizen.contact_phone:
+            citizen.wildlife_sos_enabled = False
     db.commit()
     return _profile(citizen)
 

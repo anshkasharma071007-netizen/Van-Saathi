@@ -297,3 +297,30 @@ FOREST_GUARD_DB_MODE=cloud .venv/bin/python -m tools.seed_mohan cleanup --confir
 ```
 
 Cleanup removes the tracked simulation batch, its dependent lifecycle data, unreferenced fictional profiles and unreferenced batch photos. The range and its officer remain available for live routing. Cleanup deletes only the explicitly tracked report reference codes and reserved fictional email addresses.
+
+### Wildlife SOS migration
+
+Revision `0012` adds an SOS opt-in flag to `citizens` and creates `wildlife_sos`. It preserves existing citizen, report and incident records. Install the updated backend dependencies before deploying the API.
+
+```sh
+.venv/bin/python -m pip install -r requirements-core.txt
+env -u PGPASSWORD FOREST_GUARD_DB_MODE=cloud \
+  FOREST_GUARD_MIGRATION_USER='postgres.<project-ref>' \
+  FOREST_GUARD_MIGRATION_PASSFILE="$PWD/.forest-guard-local/supabase-owner.pgpass" \
+  .venv/bin/alembic -x owner=1 upgrade 0012
+```
+
+Run this SQL as the Supabase database owner after the migration, then restart the API with the existing restricted cloud profile.
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON TABLE public.wildlife_sos TO forest_guard_app;
+```
+
+The new table has no sequence. Existing table-level grants on `citizens` cover the opt-in column. If your installation uses column-level grants, also run:
+
+```sql
+GRANT SELECT (wildlife_sos_enabled), UPDATE (wildlife_sos_enabled)
+ON TABLE public.citizens TO forest_guard_app;
+```
+
+For local PostgreSQL, apply migrations and grants with `.venv/bin/python -m tools.init_database --admin-user <owner>`, using the existing database and passfile settings. The SOS endpoint routes through the saved operational PostGIS jurisdictions. Coordinates outside them go to central administration. Ordinary reports and proximity warnings use their existing workflow.

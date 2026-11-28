@@ -12,6 +12,7 @@ import { Screen } from '@/components/Screen';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { SectionTitle } from '@/components/SectionTitle';
 import { Surface } from '@/components/Surface';
+import { WildlifeSosSettings } from '@/components/WildlifeSosSettings';
 import { useAppActive } from '@/hooks/useAppActive';
 import { usePublicData } from '@/hooks/usePublicData';
 import { getCitizenReports } from '@/services/api';
@@ -54,6 +55,7 @@ export default function ProfileScreen() {
         {!!refreshError && <SupportingText error>{errorText(refreshError)}</SupportingText>}
         {state.kind === 'ready' && <ReportStats reports={state.data} />}
       </Surface>
+      <WildlifeSosSettings />
       <Surface style={styles.rows}>
         <NavigationRow label={t('Personal information')} detail={t('Name, email and mobile number')} icon={UserRound} onPress={() => openSettings('personal')} />
         <NavigationRow label={t('Saved location')} detail={profile.savedAlertLocation ? locationName(profile.savedAlertLocation, t) : t('Choose a location for nearby alerts')}

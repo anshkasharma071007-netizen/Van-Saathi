@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend import config
 from backend.models import Alert, Detection, Guard, Incident, SightingReport, Track, Village
-from backend.models.entities import AuthorityJurisdiction, DEMO_CAMERA_PREFIX, Jurisdiction
+from backend.models.entities import AuthorityJurisdiction, DEMO_CAMERA_PREFIX, Jurisdiction, WildlifeSos
 
 
 _postgis_schemas = WeakKeyDictionary()
@@ -107,8 +107,8 @@ def authority_scope(db, user, model):
     if user.role == "admin":
         return true()
     assigned = assigned_ids(user)
-    if model is SightingReport:
-        return SightingReport.jurisdiction_id.in_(assigned)
+    if model in (SightingReport, WildlifeSos):
+        return model.jurisdiction_id.in_(assigned)
     if model is Incident:
         report = select(SightingReport.id).where(
             SightingReport.id == Incident.report_id, SightingReport.jurisdiction_id.in_(assigned)).exists()

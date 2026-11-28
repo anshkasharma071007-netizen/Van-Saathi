@@ -186,3 +186,7 @@
 .operations-field dd {
   @apply whitespace-pre-wrap text-sm leading-relaxed text-ink;
 }
+
+.operations-control.sos-indicator-active {
+  @apply border-danger-line-1 bg-danger-surface-1 text-danger-2;
+}

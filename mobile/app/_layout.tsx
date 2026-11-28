@@ -12,10 +12,11 @@ import { CitizenPushCoordinator } from '@/citizen-push';
 import { CitizenNotificationsProvider } from '@/citizen-notifications';
 import { Feedback } from '@/components/Feedback';
 import { Screen } from '@/components/Screen';
+import { WildlifeSosProvider } from '@/components/WildlifeSos';
 
 export default function RootLayout() {
   useFrameworkReady();
-  return <LanguageProvider><ThemeProvider><CitizenProvider><AppShell /></CitizenProvider></ThemeProvider></LanguageProvider>;
+  return <LanguageProvider><ThemeProvider><CitizenProvider><WildlifeSosProvider><AppShell /></WildlifeSosProvider></CitizenProvider></ThemeProvider></LanguageProvider>;
 }
 
 function AppShell() {

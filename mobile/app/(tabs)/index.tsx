@@ -17,6 +17,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { SectionTitle } from '@/components/SectionTitle';
 import { Surface } from '@/components/Surface';
 import { TextAction } from '@/components/TextAction';
+import { useWildlifeSos } from '@/components/WildlifeSos';
 import { useAppActive } from '@/hooks/useAppActive';
 import { usePublicData } from '@/hooks/usePublicData';
 import { reportStatuses } from '@/report-status';
@@ -31,6 +32,7 @@ const pageSize = 20;
 export default function HomeScreen() {
   const { t, errorText } = useLanguage();
   const { profile, access, alertLocation, alertRadius } = useCitizen();
+  const openSos = useWildlifeSos();
   const { inbox } = useCitizenNotifications();
   const { colors } = useTheme();
   const [sort, setSort] = useState<AlertSort>('time');
@@ -86,6 +88,11 @@ export default function HomeScreen() {
 
   return <Screen tab header={header} refresh={{ onRefresh: () => void refreshHome(), refreshing: pulling }}>
     <View style={styles.home}>
+      {profile?.wildlifeSosEnabled && <Pressable accessibilityRole="button" onPress={openSos}
+        style={({ pressed }) => [styles.banner, { backgroundColor: colors.dangerTint, borderColor: colors.clay, opacity: pressed ? 0.85 : 1 }]}>
+        <TriangleAlert size={24} color={colors.clay} />
+        <Text style={[typeScale.section, styles.bannerText, { color: colors.clay }]}>{t('Wildlife SOS')}</Text>
+      </Pressable>}
       <AlertSearchControls onChange={() => setOffset(0)} />
       {alertLocation && alerts.state.kind === 'loading' && <Surface style={styles.warningLoading}>
         <Feedback title={t('Checking nearby warnings…')} kind="loading" />

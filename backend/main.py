@@ -21,8 +21,10 @@ from backend.api import (
     routes_jurisdictions,
     routes_locations,
     routes_operations,
+    routes_pdf,
     routes_push,
     routes_risk,
+    routes_sos,
 )
 from backend.database.session import SessionLocal, validate_runtime_database
 from backend.services.media import validate_settings
@@ -107,6 +109,8 @@ async def private_citizen_responses(request, call_next):
 app.include_router(routes_auth.router)
 app.include_router(routes_core.router)
 app.include_router(routes_risk.router)
+app.include_router(routes_sos.router)
+app.include_router(routes_pdf.router)
 app.include_router(routes_alerts.router)
 app.include_router(routes_guard.router)
 app.include_router(routes_jurisdictions.router)
@@ -131,7 +135,7 @@ class WebsiteFiles(StaticFiles):
     async def get_response(self, path, scope):
         # These entry points are handled by React Router, including after official sign-in.
         if path in {"dashboard", "reports", "map", "alerts", "settings", "login", "community",
-                    "monitoring", "wildlife", "risk", "guard", "analytics"}:
+                    "monitoring", "wildlife", "risk", "guard", "analytics", "sos"}:
             path = "index.html"
         return await super().get_response(path, scope)
 

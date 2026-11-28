@@ -55,3 +55,22 @@ Inter and Fraunces were sourced from the Google Fonts repository's `ofl/inter` a
 My Reports and report details refresh every 10 seconds while active. They display the API's persisted lifecycle as Pending, Under Work, Rejected or Resolved. A rejection reason and an authority-confirmed species appear separately from original report fields. Nearby Alerts refreshes every 15 seconds while active and uses the existing distance check from the selected or saved location.
 
 For Mac and phone startup, follow the [existing checkout instructions](../docs/setup.md#existing-macos-checkout-and-physical-phone-testing). Native acceptance still covers SecureStore after a full restart, expired sessions, failed sign-out, photo isolation during account switching, GPS, camera and gallery.
+
+## Wildlife SOS
+
+For an end-to-end rehearsal on an isolated development deployment, sign in as a citizen and go to **Profile → Emergency SOS**. Enter a callback number, enable Wildlife SOS, and allow foreground location. Tap **Wildlife SOS** in Profile or on Home. First try cancelling the three-second countdown. Then let it complete and check that the screen shows an emergency reference only after the API confirms receipt. On the authority site, open **Wildlife SOS** and check the phone, map marker, location timestamp, acknowledgement, resolution, and PDF. Interact with the dashboard once to let the browser enable the incoming SOS sound. You can also download a PDF from an ordinary report's detail view. The website's current language determines the PDF language.
+
+An installed Expo development APK can exercise the in-app button from this checkout after the backend upgrade. Start Metro from `mobile/` using `npx expo start --dev-client` and open the project in that development APK. A previously installed release APK has the JavaScript bundle from its build, so use a new build or the updated Expo web app to test the new button.
+
+The **Wildlife SOS** tile is included through the locally autolinked Android Expo module under `mobile/modules/wildlife-sos`. Build with the existing package ID and signing credentials. Keep the Android Firebase services file in its existing ignored path or supply it with the established `GOOGLE_SERVICES_JSON` build configuration. Set `EXPO_PUBLIC_API_URL` to the test deployment's API origin.
+
+```sh
+cd mobile
+npm ci
+npx expo prebuild --platform android --no-install
+npx expo run:android
+```
+
+The local command requires Android Studio's SDK, a compatible JDK and an attached Android phone or emulator. It installs a development build. Alternatively, an authorized maintainer can explicitly start the existing signed APK profile with `npx eas-cli build --platform android --profile preview`. Install the resulting APK on the test phone, using the same signing key for an in-place update. For example, use `adb install -r /path/to/ForestGuard.apk`.
+
+On Android 13 or later, tap **Profile → Emergency SOS → Add Quick Settings tile** and accept the system prompt. To add it manually, swipe down twice, tap **Edit** (often a pencil), and drag **Wildlife SOS** to the active tiles. Tap the tile from Quick Settings and unlock if prompted. Test both after a cold launch and with the app already running, and check denied permissions, disabled location, an expired session, and a lost connection.
