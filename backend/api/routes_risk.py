@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from geospatial.risk_analysis import build_risk_zones, village_exposure
@@ -16,8 +16,8 @@ from backend import config
 from backend.api.deps import require_admin, require_guard
 from backend.api.utils import study_bbox
 from backend.database.session import get_db
-from backend.models import Alert, Camera, Detection, Guard, Incident, Track, User, Village, utcnow
-from backend.services.geography import authority_scope
+from backend.models import Alert, Camera, Detection, Guard, Incident, SightingReport, Track, User, Village, utcnow
+from backend.services.geography import authority_scope, operational_reports
 from backend.schemas.api import RiskConfigPatch
 from backend.services.risk_service import (
     get_settings,
@@ -170,8 +170,13 @@ def analytics(
     alert_query = select(Alert).where(authority_scope(db, user, Alert))
     if operational:
         detection_query = detection_query.where(Detection.is_simulated.is_(simulated))
-        incident_query = incident_query.where(Incident.is_simulated.is_(simulated))
-        alert_query = alert_query.where(Alert.is_simulated.is_(simulated))
+        operational_incidents = select(Incident.id).join(SightingReport, Incident.report_id == SightingReport.id).where(
+            operational_reports(), authority_scope(db, user, SightingReport),
+        )
+        incident_query = incident_query.where(or_(Incident.is_simulated.is_(simulated),
+                                                  Incident.id.in_(operational_incidents)))
+        alert_query = alert_query.where(or_(Alert.is_simulated.is_(simulated),
+                                            Alert.incident_id.in_(operational_incidents)))
     detections = db.scalars(
         detection_query.where(Detection.detected_at >= since).order_by(Detection.detected_at)
     ).all()

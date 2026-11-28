@@ -31,7 +31,10 @@ export default function Overview() {
   const { data, loading, error, reload, updatedAt } = useApi('/api/operations/dashboard', { interval: 6000 })
   return <>
     <header className="operations-heading">
-      <h1>Dashboard</h1>
+      <div>
+        <h1>Dashboard</h1>
+        {data?.has_simulated_reports && <p className="text-xs text-muted-3">Includes simulated reports and incidents</p>}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         {updatedAt && <time className="text-xs text-muted-3" dateTime={updatedAt}>Updated {formatDateTime(updatedAt)}</time>}
         <RefreshButton onClick={reload} loading={loading} label="Refresh dashboard" />
@@ -68,12 +71,22 @@ export default function Overview() {
           {data.recent_reports.length ? <div className="overflow-x-auto"><table className="data-table">
             <thead><tr><th>Report</th><th>Status</th><th>Risk</th><th>Submitted</th></tr></thead>
             <tbody>{data.recent_reports.map(report => <tr key={report.id}>
-              <td><Link className="operations-link" to={`/reports?report=${report.id}`}>{report.title}</Link></td>
+              <td><Link className="operations-link" to={`/reports?report=${report.id}`}>{report.title}</Link>
+                {report.is_simulated && <span className="ml-2 text-xs text-muted-3">Simulated</span>}</td>
               <td><StatusBadge status={report.status} /></td>
               <td>{report.severity ? <RiskBadge level={report.severity} /> : '—'}</td>
               <td><time dateTime={report.created_at}>{formatDateTime(report.created_at)}</time></td>
             </tr>)}</tbody>
           </table></div> : <p className="py-3 text-sm text-muted-3">No citizen reports in your coverage.</p>}
+        </Panel>
+        <Panel title="Reported wildlife" description="Citizen reports over the last 30 days">
+          <dl className="divide-y divide-line-6">
+            {Object.entries(data.species_distribution || {}).sort((a, b) => b[1] - a[1]).map(([species, count]) =>
+              <div key={species} className="flex justify-between gap-3 py-2 text-sm">
+                <dt>{species}</dt><dd className="tabular-nums">{count}</dd>
+              </div>)}
+          </dl>
+          {!Object.keys(data.species_distribution || {}).length && <p className="text-sm text-muted-3">No wildlife reported in this date range.</p>}
         </Panel>
         <Panel title="Priority alerts" description="Open incidents ordered by severity" link="/alerts">
           {data.alerts.length ? <ul className="divide-y divide-line-6">{data.alerts.map(incident => <li key={incident.id}>

@@ -22,7 +22,7 @@ SEVERITY_CRITICAL = 80.0
 
 def _nearest_guard(db: Session, detection: Detection | Incident) -> Guard | None:
     query = select(Guard).where(Guard.status.in_(("available", "on_patrol")))
-    if not detection.is_simulated:
+    if not detection.is_simulated or (isinstance(detection, Incident) and detection.report_id):
         if isinstance(detection, Incident) and detection.report_id:
             target = select(SightingReport.jurisdiction_id).where(SightingReport.id == detection.report_id).scalar_subquery()
         else:
@@ -62,6 +62,7 @@ def maybe_create_alert(
     *,
     actor: str = "Risk engine",
     publish_reviewed_report: bool = False,
+    at=None,
 ) -> Alert | None:
     incident = isinstance(detection, Incident)
     if incident and (not detection.verified or not detection.report_id or detection.status != "verified"):
@@ -81,7 +82,7 @@ def maybe_create_alert(
     source = Alert.incident_id if incident else Alert.detection_id
     if db.scalar(select(Alert.id).where(source == detection.id).limit(1)):
         return None
-    created_at = utcnow() if incident else detection.detected_at + timedelta(minutes=2)
+    created_at = at or (utcnow() if incident else detection.detected_at + timedelta(minutes=2))
     if not publish_reviewed_report:
         recent = db.scalars(select(Alert).where(
             Alert.species == detection.species, Alert.is_simulated == detection.is_simulated,

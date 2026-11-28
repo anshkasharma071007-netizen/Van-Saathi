@@ -16,6 +16,7 @@ export const analysisLabels = {
   completed: 'Completed',
   unavailable: 'Unavailable',
   failed: 'Failed',
+  representative: 'Representative photo',
 }
 
 const analysisMessages = {
@@ -154,6 +155,16 @@ function coordinates(lat, lon) {
   return `${degrees(lat, 'N', 'S')}, ${degrees(lon, 'E', 'W')}`
 }
 
+export function RepresentativePhotoCredit({ report }) {
+  if (report?.analysis_status !== 'representative') return null
+  const credit = report.evidence_credit
+  return <p className="report-review-caption">Representative photograph for this simulation
+    {credit && <> · <a className="report-review-link" href={credit.source} target="_blank" rel="noreferrer">
+      {credit.artist} · {credit.license}
+    </a> · resized</>}
+  </p>
+}
+
 function CitizenSubmission({ report, photo, onOpen }) {
   const hasGps = report.lat != null && report.lon != null
   return <section className="report-review-panel" aria-labelledby="report-submission">
@@ -176,6 +187,7 @@ function CitizenSubmission({ report, photo, onOpen }) {
     <div className="report-review-section">
       <h3 className="report-review-subheading">Photographic evidence</h3>
       <PhotoPreview kind="original" photo={photo} onOpen={onOpen} empty={!report.image_url && 'No photograph submitted'} />
+      <RepresentativePhotoCredit report={report} />
       {report.image_url && <p className="report-review-caption"><LockKeyhole aria-hidden="true" />Private evidence · Authority access only</p>}
     </div>
   </section>
@@ -191,6 +203,10 @@ function Analysis({ report, photo, detections, speciesName, onOpen, busy, retry 
   const processing = ['queued', 'processing'].includes(report.analysis_status)
   const canRetry = retry && report.image_url && !processing && ['completed', 'failed', 'unavailable'].includes(report.analysis_status)
   const failure = ['failed', 'unavailable'].includes(report.analysis_status)
+  if (report.analysis_status === 'representative') return <section className="report-review-panel" aria-labelledby="report-analysis">
+    <Heading id="report-analysis" icon={ScanEye}>AI analysis</Heading>
+    <p className="report-review-section text-sm text-muted-3">No AI inference was run on the representative photograph.</p>
+  </section>
   return <section className="report-review-panel" aria-labelledby="report-analysis">
     <Heading id="report-analysis" icon={ScanEye}>AI analysis</Heading>
     {prediction && <div className="report-review-section">

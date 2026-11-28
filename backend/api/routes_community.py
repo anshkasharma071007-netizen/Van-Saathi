@@ -45,10 +45,14 @@ GENERAL_GUIDELINES = [
 
 
 def _active_public_alerts():
+    visible_incident = Alert.is_simulated.is_(False)
+    if config.demo_jurisdictions_allowed():
+        visible_incident = or_(visible_incident, Incident.is_public.is_(True))
     return (select(Alert).outerjoin(Incident, Alert.incident_id == Incident.id)
             .where(Alert.status.in_(ACTIVE_ALERTS),
                    or_(Alert.incident_id.is_(None),
-                       Incident.verified.is_(True) & (Incident.status == "verified"))))
+                       Incident.verified.is_(True) & (Incident.status == "verified") &
+                       visible_incident)))
 
 
 def _public_alert(db: Session, alert: Alert, *, approximate: bool = False) -> dict:
@@ -199,7 +203,10 @@ def community_summary(db: Session = Depends(get_db)) -> dict:
     query = _active_public_alerts()
     active = db.scalars(query.order_by(Alert.status, Alert.id)).all()
     villages = db.scalars(select(Village).order_by(Village.name)).all()
-    reports = db.scalar(select(func.count(SightingReport.id))) or 0
+    report_query = select(func.count(SightingReport.id))
+    if not config.demo_jurisdictions_allowed():
+        report_query = report_query.where(SightingReport.is_simulated.is_(False))
+    reports = db.scalar(report_query) or 0
     high = [alert for alert in active if alert.severity == "high"]
     return {
         "active_advisories": len(active),

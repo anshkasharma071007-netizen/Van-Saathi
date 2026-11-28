@@ -54,7 +54,7 @@ class OfficerInput(Assignments):
     role: Literal["range_officer", "guard"]
 
 
-def add_jurisdiction(db, data, *, demo=False):
+def add_jurisdiction(db, data, *, demo=False, reroute=True):
     boundary = data.boundary.model_dump(mode="json")
     if db.get_bind().dialect.name == "postgresql":
         spatial = postgis(db)
@@ -65,7 +65,8 @@ def add_jurisdiction(db, data, *, demo=False):
     jurisdiction = Jurisdiction(name=data.name, priority=data.priority, boundary=boundary, is_demo=demo)
     db.add(jurisdiction)
     db.flush()
-    reroute_unassigned(db, demo=demo)
+    if reroute:
+        reroute_unassigned(db, demo=demo)
     return jurisdiction
 
 

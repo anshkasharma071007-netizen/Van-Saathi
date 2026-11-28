@@ -12,7 +12,9 @@ from backend.api.deps import require_guard
 from backend.database.session import get_db
 from backend.models import Alert, Detection, Incident, SightingReport, User, Village
 from backend.models.entities import Jurisdiction
-from backend.services.geography import authority_scope, covers, jurisdiction_at, jurisdiction_label, user_jurisdictions
+from backend.services.geography import (
+    authority_scope, covers, jurisdiction_at, jurisdiction_label, operational_reports, user_jurisdictions,
+)
 from backend.services.incident_lifecycle import ACTIVE_ALERTS, PENDING, lifecycle_status, report_location
 from backend.services.serializers import iso, serialize_detection, serialize_incident, serialize_village
 from backend.services.villages import is_demo_village
@@ -24,10 +26,6 @@ INCIDENTS = (select(Incident, SightingReport.title, Alert.id, Alert.created_at)
              .outerjoin(Alert, Alert.incident_id == Incident.id)
              .where(OWNED_REPORT, SightingReport.status == "verified",
                     Incident.verified.is_(True)))
-
-
-def _field_reports():
-    return SightingReport.is_simulated.is_(config.demo_jurisdictions_allowed())
 
 
 def _incident_item(row) -> dict:
@@ -64,7 +62,7 @@ def operations_map(
         .outerjoin(Incident, Incident.report_id == SightingReport.id)
         .outerjoin(Alert, Alert.incident_id == Incident.id)
         .options(selectinload(SightingReport.village))
-        .where(SightingReport.jurisdiction_id == jurisdiction_id, _field_reports(),
+        .where(SightingReport.jurisdiction_id == jurisdiction_id, operational_reports(),
                authority_scope(db, user, SightingReport),
                or_(
                    SightingReport.status.in_(PENDING) & recent_report,
@@ -84,6 +82,7 @@ def operations_map(
         reports.append({
             "id": report.id, "title": report.title, "species": animal, "species_name": species_meta(animal)["name"],
             "status": status, "severity": incident.severity if incident else None, "created_at": iso(report.created_at),
+            "is_simulated": report.is_simulated,
             "resolved_at": iso(incident.resolved_at) if incident else None, "lat": location[0], "lon": location[1],
             "image_url": f"/api/reports/{report.id}/evidence" if report.image_path else None,
             "coverage_radius_m": radius * 1000 if radius and status == "under_work" else None,
@@ -110,7 +109,7 @@ def incident_alerts(
     db: Session = Depends(get_db),
     user: User = Depends(require_guard),
 ):
-    query = INCIDENTS.where(_field_reports(), authority_scope(db, user, SightingReport), Incident.status == ("verified" if status == "active" else "resolved"))
+    query = INCIDENTS.where(operational_reports(), authority_scope(db, user, SightingReport), Incident.status == ("verified" if status == "active" else "resolved"))
     if risk:
         query = query.where(Incident.severity == risk)
     date = func.coalesce(Alert.created_at, Incident.created_at) if status == "active" else Incident.resolved_at
@@ -122,8 +121,8 @@ def incident_alerts(
 @router.get("/dashboard")
 def dashboard(db: Session = Depends(get_db), user: User = Depends(require_guard)):
     scope = authority_scope(db, user, SightingReport)
-    incidents = INCIDENTS.where(_field_reports(), scope)
-    reports = select(SightingReport).where(OWNED_REPORT, _field_reports(), scope)
+    incidents = INCIDENTS.where(operational_reports(), scope)
+    reports = select(SightingReport).where(OWNED_REPORT, operational_reports(), scope)
     pending = reports.where(SightingReport.status.in_(PENDING))
     counts = db.execute(incidents.with_only_columns(Incident.status, Incident.severity, func.count(Incident.id))
                         .group_by(Incident.status, Incident.severity)).all()
@@ -150,6 +149,15 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(require_guard)
         reports.with_only_columns(report_date, func.count(SightingReport.id))
         .where(SightingReport.created_at >= window_start).group_by(report_date)
     )}
+    species_counts = db.execute(
+        reports.outerjoin(Incident, Incident.report_id == SightingReport.id)
+        .with_only_columns(func.coalesce(Incident.species, SightingReport.species), func.count(SightingReport.id))
+        .where(SightingReport.created_at >= window_start).group_by(func.coalesce(Incident.species, SightingReport.species))
+    )
+    species_distribution = {}
+    for animal, count in species_counts:
+        name = species_meta(normalize_report_animal(animal))["name"]
+        species_distribution[name] = species_distribution.get(name, 0) + count
     detection_scope = (authority_scope(db, user, Detection),
                        Detection.is_simulated.is_(config.demo_jurisdictions_allowed()))
     detection_date = func.date(Detection.detected_at)
@@ -181,10 +189,14 @@ def dashboard(db: Session = Depends(get_db), user: User = Depends(require_guard)
         )],
         "activity": sorted(activity, key=lambda item: item["at"], reverse=True)[:8],
         "daily": daily,
+        "species_distribution": species_distribution,
+        "has_simulated_reports": bool(db.scalar(reports.where(SightingReport.is_simulated.is_(True))
+                                                 .with_only_columns(SightingReport.id).limit(1))),
         "risk_distribution": {level: sum(count for status, severity, count in counts
                                         if status == "verified" and severity == level)
                               for level in ("high", "moderate", "low")},
         "recent_reports": [{"id": r.id, "title": r.title, "created_at": iso(r.created_at),
+                            "is_simulated": r.is_simulated,
                             "status": lifecycle_status(r, r.incident.status if r.incident else None),
                             "severity": r.incident.severity if r.incident else None} for r in recent],
         "recent_detections": [serialize_detection(item) for item in recent_detections],

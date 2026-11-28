@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { ChevronRight, X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import api, { errorMessage } from '../api/client'
-import { assessmentLabel, Dialog, Photo, PhotoPreview, usePhoto } from '../components/ReportReview'
+import { assessmentLabel, Dialog, Photo, PhotoPreview, RepresentativePhotoCredit, usePhoto } from '../components/ReportReview'
 import RefreshButton from '../components/RefreshButton'
 import { ErrorBox, Loading, RiskBadge, StatusBadge } from '../components/ui'
 import { useApi } from '../hooks/useApi'
@@ -45,7 +45,7 @@ function IncidentDetail({ id, close, reload }) {
   const active = incident?.status === 'verified'
   const events = [
     { title: 'Report approved', at: review?.at, actor: review?.reviewer_name },
-    { title: 'Alert published', at: alert?.created_at },
+    { title: incident?.is_simulated ? 'Simulated alert created' : 'Alert published', at: alert?.created_at },
     { title: 'Incident resolved', at: incident?.resolved_at, actor: incident?.resolved_by },
   ].filter(({ at }) => at)
 
@@ -80,6 +80,7 @@ function IncidentDetail({ id, close, reload }) {
       <div className="report-review-title">
         <h1 id="incident-title">{title}</h1>
         {incident && <div className="flex flex-wrap gap-2">
+          {incident.is_simulated && <span className="report-review-simulated">Simulated</span>}
           <RiskBadge level={incident.severity} />
           <StatusBadge status={incident.status === 'resolved' ? 'resolved' : 'under_work'} />
         </div>}
@@ -97,12 +98,13 @@ function IncidentDetail({ id, close, reload }) {
             <DetailField label="Location">{incidentLocation(incident)}</DetailField>
             <DetailField label="Location source">{report?.lat != null && report.lon != null ? 'GPS'
               : incident.village_name ? 'Village center' : null}</DetailField>
-            <DetailField label="Published">{alert?.created_at && formatDateTime(alert.created_at)}</DetailField>
+            <DetailField label={incident.is_simulated ? 'Alert created' : 'Published'}>{alert?.created_at && formatDateTime(alert.created_at)}</DetailField>
             <DetailField label="Linked report">{report && <Link className="operations-link break-all" to={`/reports?report=${report.id}`}>{report.reference_code}</Link>}</DetailField>
           </dl>
           {report?.image_url && <div className="report-review-section">
             <h3 className="mb-2 font-medium">Private evidence</h3>
             <PhotoPreview kind="original" photo={photo} onOpen={() => setViewPhoto(true)} />
+            <RepresentativePhotoCredit report={report} />
           </div>}
         </section>
         <section className="report-review-panel" aria-labelledby="incident-management">
@@ -212,6 +214,7 @@ export default function IncidentAlerts() {
           <span className="flex flex-wrap items-center gap-2">
             {incident.published_at && <time dateTime={incident.published_at} className="text-xs text-muted-3">{formatDateTime(incident.published_at)}</time>}
             <RiskBadge level={incident.severity} />
+            {incident.is_simulated && <span className="text-xs text-muted-3">Simulated</span>}
             <ChevronRight size={16} aria-hidden="true" />
           </span>
         </button>

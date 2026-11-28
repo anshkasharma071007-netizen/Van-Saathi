@@ -9,7 +9,7 @@ from backend.api.deps import create_token, get_current_user, verify_password
 from backend.database.session import get_db
 from backend.models import Guard, User
 from backend.schemas.api import LoginRequest
-from backend.services.authority_demo import GREATER_NOIDA_EMAIL, demo_role_for_credentials, greater_noida_officer
+from backend.services.authority_demo import DEMO_OFFICERS, GREATER_NOIDA_EMAIL, demo_officer, demo_role_for_credentials
 from backend.services.geography import jurisdiction_label, user_jurisdictions
 from backend.services.serializers import serialize_guard
 
@@ -55,16 +55,17 @@ def _login_response(user, db, *, authority_demo):
 @router.get("/demo-accounts", include_in_schema=False)
 def demo_accounts(response: Response, db: Session = Depends(get_db)) -> dict:
     response.headers["Cache-Control"] = "private, no-store"
-    accounts = {"range_officer": {"name": "Range Officer"}} if greater_noida_officer(db) else {}
+    accounts = {account: {"name": details[2]} for account, details in DEMO_OFFICERS.items()
+                if demo_officer(db, account)}
     return {"enabled": config.authority_demo_accounts_allowed(), "accounts": accounts}
 
 
 @router.post("/demo-login", include_in_schema=False)
-def demo_login(response: Response, db: Session = Depends(get_db)) -> dict:
+def demo_login(response: Response, db: Session = Depends(get_db), account: str = "range_officer") -> dict:
     response.headers["Cache-Control"] = "private, no-store"
-    officer = greater_noida_officer(db)
+    officer = demo_officer(db, account)
     if officer is None:
-        raise HTTPException(404, "The Greater Noida demo is unavailable.")
+        raise HTTPException(404, "The selected demo account is unavailable.")
     return _login_response(officer, db, authority_demo=True)
 
 

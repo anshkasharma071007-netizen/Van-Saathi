@@ -88,3 +88,61 @@ def test_demo_requires_exact_assignment_and_preserves_other_users(authority_db):
     with authority_db() as db:
         saved = db.scalar(select(User).where(User.email == "admin@forestguard.ai"))
         assert (saved.name, saved.role, saved.password_hash) == ("Existing officer", "admin", original_hash)
+
+
+def test_operational_simulation_is_scoped_and_suppresses_publication(authority_db, monkeypatch):
+    from backend.api.routes_jurisdictions import JurisdictionInput, add_jurisdiction, replace_assignments
+    from backend.models import SightingReport
+    from backend.models.entities import Citizen
+    from backend.services import incident_lifecycle
+    from backend.services.authority_demo import MOHAN_EMAIL, MOHAN_NAME
+    from tools.seed_mohan import BOUNDARY
+
+    with authority_db.begin() as db:
+        provision(db, "Private development password")
+        jurisdiction = add_jurisdiction(db, JurisdictionInput(name=MOHAN_NAME, boundary=BOUNDARY))
+        mohan = User(name="Vikram Rawat", email=MOHAN_EMAIL, role="range_officer",
+                     password_hash=hash_password("Private Mohan test password"))
+        citizen = Citizen(name="Fictional Reporter", email="reporter@example.invalid")
+        db.add_all([mohan, citizen])
+        db.flush()
+        replace_assignments(db, mohan, {jurisdiction.id})
+        report = SightingReport(reference_code="MOHAN-TEST", citizen_id=citizen.id, jurisdiction_id=jurisdiction.id,
+                                lat=29.5452, lon=79.1045, is_simulated=True, species="leopard",
+                                title="Leopard at the tree line", reporter_name=citizen.name,
+                                description="Fictional sighting for the regression test.")
+        db.add(report)
+        db.flush()
+        report_id, range_id = report.id, jurisdiction.id
+
+    with TestClient(main.app) as client:
+        with monkeypatch.context() as push:
+            push.setattr(config, "EXPO_PUSH_ENABLED", True)
+            queued = []
+            push.setattr(incident_lifecycle, "queue_report", lambda *args: queued.append(args))
+            assert set(client.get("/api/auth/demo-accounts").json()["accounts"]) == {"range_officer", "mohan"}
+            responses = [client.post("/api/auth/demo-login", params={"account": account})
+                         for account in ("mohan", "range_officer")]
+            assert all(response.status_code == 200 for response in responses)
+            mohan_headers, noida_headers = [{"Authorization": f"Bearer {r.json()['token']}"} for r in responses]
+            assert client.get(f"/api/reports/{report_id}", headers=noida_headers).status_code == 404
+            approved = client.patch(f"/api/reports/{report_id}", headers=mohan_headers, json={"status": "verified"})
+            assert approved.status_code == 200, approved.text
+            incident_id = approved.json()["report"]["incident_id"]
+            incident = client.get(f"/api/incidents/{incident_id}", headers=mohan_headers).json()
+            assert incident["incident"]["is_public"] is False
+            assert incident["alert"]["is_simulated"] is True
+            assert client.get(f"/api/incidents/{incident_id}", headers=noida_headers).status_code == 404
+            assert client.get("/api/community/alerts").json()["items"] == []
+            assert client.get("/api/community/summary").json()["active_advisories"] == 0
+            dashboard = client.get("/api/operations/dashboard", headers=mohan_headers).json()
+            assert dashboard["summary"]["active"] == 1
+            assert dashboard["species_distribution"] == {"Indian leopard": 1}
+            assert dashboard["has_simulated_reports"] is True
+            assert client.get("/api/operations/map", params={"jurisdiction_id": range_id},
+                              headers=mohan_headers).json()["reports"][0]["is_simulated"] is True
+            assert client.get("/api/analytics?operational=true", headers=mohan_headers).json()["totals"]["incidents"] == 1
+            assert client.get("/api/analytics?operational=true", headers=noida_headers).json()["totals"]["incidents"] == 0
+            assert client.post(f"/api/alerts/{incident['alert']['id']}/resolve", headers=mohan_headers,
+                               json={"note": "Simulated patrol complete."}).status_code == 200
+            assert queued == []

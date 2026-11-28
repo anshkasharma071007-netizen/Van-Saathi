@@ -161,14 +161,19 @@ def evidence_response(reference):
     raise HTTPException(404, "Photo unavailable.")
 
 
+def delete_evidence(reference):
+    if reference.startswith(PREFIX):
+        path = reference.removeprefix(PREFIX)
+        _relative(path)
+        _request("DELETE", "object/{bucket}", content=json.dumps({"prefixes": [path]}).encode(),
+                 content_type="application/json")
+    else:
+        _local_path(reference).unlink(missing_ok=True)
+
+
 def discard_uncommitted(reference):
     try:
-        if reference.startswith(PREFIX):
-            path = reference.removeprefix(PREFIX)
-            _request("DELETE", "object/{bucket}", content=json.dumps({"prefixes": [path]}).encode(),
-                     content_type="application/json")
-        else:
-            _local_path(reference).unlink(missing_ok=True)
+        delete_evidence(reference)
     except (StorageUnavailable, OSError):
         # Best effort for an object whose database transaction never committed.
         pass

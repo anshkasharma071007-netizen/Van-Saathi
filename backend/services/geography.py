@@ -130,6 +130,13 @@ def authority_scope(db, user, model):
                           simulated=Detection.is_simulated if model is Detection else None)
 
 
+def operational_reports():
+    if config.demo_jurisdictions_allowed():
+        return SightingReport.is_simulated.is_(True)
+    operational = select(Jurisdiction.id).where(Jurisdiction.is_demo.is_(False))
+    return or_(SightingReport.is_simulated.is_(False), SightingReport.jurisdiction_id.in_(operational))
+
+
 def reroute_unassigned(db, *, demo=False):
     village_lat = select(Village.lat).where(Village.id == SightingReport.village_id).correlate(SightingReport).scalar_subquery()
     village_lon = select(Village.lon).where(Village.id == SightingReport.village_id).correlate(SightingReport).scalar_subquery()

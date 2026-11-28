@@ -404,6 +404,8 @@ def incident_evidence(incident_id: int, db: Session = Depends(get_db), user: Use
 @router.post("/reports/{report_id}/retry")
 def retry_analysis(report_id: int, db: Session = Depends(get_db), user: User = Depends(require_reviewer)):
     report = authority_record(db, user, SightingReport, report_id, lock=True)
+    if report.analysis_status == "representative":
+        raise HTTPException(409, "Representative photographs are excluded from report analysis.")
     if report.analysis_status == "no_photo" or not report.image_path:
         raise HTTPException(409, "Report has no photo to analyse.")
     if report.analysis_status in {"completed", "failed", "unavailable"}:

@@ -130,6 +130,7 @@ export default function GISMapPage() {
             </header>
             <p className="text-sm">{selected.species_name}</p>
             <p className="text-sm text-muted-3">{STATUS[selected.status]}</p>
+            {selected.is_simulated && <p className="text-xs text-muted-3">Simulated report</p>}
             {selected.severity && <RiskBadge level={selected.severity} />}
             <p className="text-xs text-muted-3">Reported {formatDateTime(selected.created_at)}</p>
             {selected.resolved_at && <p className="text-xs text-muted-3">Resolved {formatDateTime(selected.resolved_at)}</p>}
