@@ -46,7 +46,8 @@ export type Coordinates = { lat: number; lon: number };
 export type Place = Coordinates & { label: string };
 export type SavedLocation = ({ type: 'gps'; label?: string } | { type: 'village'; village: Village }) & Coordinates;
 export type LocationInput = (Coordinates & { label?: string }) | { village_id: number };
-export type PushPreferences = { reports: boolean; nearby: boolean };
+export type PushPreferences = { reports: boolean; nearby: boolean; proximity: boolean; saved: boolean; foreground: boolean };
+export type ProximitySeverity = 'moderate' | 'high';
 export type CitizenProfile = { id: number; name: string; email: string | null; phone: string | null; emailVerified: boolean; location: SavedLocation | null;
   savedAlertLocation: SavedLocation | null; alertRadiusKm: AlertRadius; push: PushPreferences };
 export type CitizenAccess = {
@@ -105,34 +106,37 @@ export async function getNearbyAlerts(access: CitizenAccess, location: AlertLoca
   if (next_offset !== null && (typeof next_offset !== 'number' || !Number.isInteger(next_offset) || next_offset <= offset)) {
     throw invalidResponse();
   }
-  const results = list(items);
-  if (results.some((item) => typeof item.is_simulated !== 'boolean')) throw invalidResponse();
+  return { nextOffset: next_offset, items: list(items).map(parseAdvisory) };
+}
+
+export async function getCitizenWarning(access: CitizenAccess, id: number, signal?: AbortSignal) {
+  return parseAdvisory(await citizenRequest(access, `/warnings/${id}`, { signal },
+    { notFound: 'That wildlife warning is no longer active.' }));
+}
+
+function parseAdvisory(item: Record<string, unknown>): Advisory {
+  if (typeof item.is_simulated !== 'boolean') throw invalidResponse();
+  const { id, severity, species_name, area_label, village_names, summary, advice, created_at } = item;
+  if (typeof id !== 'number' || !Number.isInteger(id)) throw invalidResponse();
+  const publishedAt = optionalDate(created_at);
+  if (!publishedAt) throw invalidResponse();
   return {
-    nextOffset: next_offset,
-    items: results.map((item) => {
-      const { id, severity, species_name, area_label, village_names, summary, advice, created_at } = item;
-      if (typeof id !== 'number' || !Number.isInteger(id)) throw invalidResponse();
-      const publishedAt = optionalDate(created_at);
-      if (!publishedAt) throw invalidResponse();
-      return {
-        id,
-        severity: requiredText(severity),
-        status: optionalText(item.status),
-        speciesName: requiredText(species_name),
-        title: optionalText(item.alert_title),
-        area: requiredText(area_label),
-        villageNames: textList(village_names),
-        villageIds: Array.isArray(item.village_ids) ? item.village_ids.filter(Number.isInteger) : [],
-        summary: optionalText(summary),
-        advice: optionalText(advice),
-        publishedAt,
-        isSimulated: item.is_simulated === true,
-        distanceKm: typeof item.distance_km === 'number' ? item.distance_km : undefined,
-        uncertaintyRadiusM: typeof item.uncertainty_radius_m === 'number' ? item.uncertainty_radius_m : undefined,
-        approximateLocations: Array.isArray(item.approximate_locations)
-          ? list(item.approximate_locations).flatMap((location) => coordinates(location) ?? []) : [],
-      };
-    }),
+    id,
+    severity: requiredText(severity),
+    status: optionalText(item.status),
+    speciesName: requiredText(species_name),
+    title: optionalText(item.alert_title),
+    area: requiredText(area_label),
+    villageNames: textList(village_names),
+    villageIds: Array.isArray(item.village_ids) ? item.village_ids.filter(Number.isInteger) : [],
+    summary: optionalText(summary),
+    advice: optionalText(advice),
+    publishedAt,
+    isSimulated: item.is_simulated === true,
+    distanceKm: typeof item.distance_km === 'number' ? item.distance_km : undefined,
+    uncertaintyRadiusM: typeof item.uncertainty_radius_m === 'number' ? item.uncertainty_radius_m : undefined,
+    approximateLocations: Array.isArray(item.approximate_locations)
+      ? list(item.approximate_locations).flatMap((location) => coordinates(location) ?? []) : [],
   };
 }
 
@@ -215,8 +219,9 @@ export async function savePushPreferences(access: CitizenAccess, preferences: Pu
   return parsePush(await citizenRequest(access, '/push/preferences', jsonRequest('PUT', preferences)));
 }
 
-export async function registerPushDevice(access: CitizenAccess, installation: string, token: string) {
-  await citizenRequest(access, '/push/device', jsonRequest('PUT', { installation, token }));
+export async function registerPushDevice(access: CitizenAccess, installation: string, token: string,
+  channelVersion: number, language: 'en' | 'hi') {
+  await citizenRequest(access, '/push/device', jsonRequest('PUT', { installation, token, channel_version: channelVersion, language }));
 }
 
 export async function unregisterPushDevice(access: CitizenAccess, installation: string) {
@@ -226,8 +231,25 @@ export async function unregisterPushDevice(access: CitizenAccess, installation: 
 export async function openPushEvent(access: CitizenAccess, id: string) {
   const data = await citizenRequest(access, '/push/open', jsonRequest('POST', { id }));
   if (data.screen === 'report') return { screen: 'report' as const, code: requiredText(data.reference_code) };
-  if (data.screen === 'map' && typeof data.alert_id === 'number') return { screen: 'map' as const, alertId: data.alert_id };
+  const screen = data.screen;
+  if ((screen === 'map' || screen === 'warning') && typeof data.alert_id === 'number') return { screen, alertId: data.alert_id };
+  if (screen === 'test') return { screen };
   throw invalidResponse();
+}
+
+export async function checkForegroundWarnings(access: CitizenAccess, point: Coordinates, accuracyM: number, signal: AbortSignal) {
+  const result = await citizenRequest(access, '/push/foreground',
+    jsonRequest('POST', { ...point, accuracy_m: accuracyM }, signal));
+  return list(result.items);
+}
+
+export async function canSendProximityTest(access: CitizenAccess) {
+  return (await citizenRequest(access, '/push/test', {})).enabled === true;
+}
+
+export async function sendProximityTest(access: CitizenAccess, installation: string, requestId: string, severity: ProximitySeverity) {
+  await citizenRequest(access, '/push/test', jsonRequest('POST', { installation, request_id: requestId, severity }),
+    { notFound: 'Enable notifications on this device first.' });
 }
 
 export async function getCitizenProfile(access: CitizenAccess, signal?: AbortSignal) {
@@ -447,11 +469,15 @@ function parseProfile(record: Record<string, unknown>): CitizenProfile {
   return { id, name: typeof name === 'string' ? name : '', phone: optionalText(phone) ?? null, emailVerified: record.email_verified === true, email: optionalText(email) ?? null, location: saved,
     savedAlertLocation: saved_alert_location === undefined ? saved : parseLocation(saved_alert_location),
     alertRadiusKm: isAlertRadius(alert_radius_km) ? alert_radius_km : 25,
-    push: parsePush({ reports: record.push_reports, nearby: record.push_nearby }) };
+    push: parsePush({
+      reports: record.push_reports, nearby: record.push_nearby, proximity: record.push_proximity,
+      saved: record.push_proximity_saved, foreground: record.push_proximity_foreground,
+    }) };
 }
 
 function parsePush(record: Record<string, unknown>): PushPreferences {
-  return { reports: record.reports === true, nearby: record.nearby === true };
+  return { reports: record.reports === true, nearby: record.nearby === true, proximity: record.proximity === true,
+    saved: record.saved === true, foreground: record.foreground === true };
 }
 
 function parseCitizenReport(record: Record<string, unknown>): CitizenReport {

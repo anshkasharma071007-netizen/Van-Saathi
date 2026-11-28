@@ -291,3 +291,79 @@ def test_private_object_failure_and_cross_instance_reads(client, admin_headers, 
             assert secondary.get(evidence_url, headers=owner).status_code == 404
     finally:
         other_engine.dispose()
+
+
+def test_monitoring_bootstrap_and_failed_analysis_are_jurisdiction_scoped(client, admin_headers, monkeypatch):
+    from backend.api import routes_core
+    from backend.models.entities import CameraUpload
+
+    a = jurisdiction(client, admin_headers, "Monitoring Range A", 72, 25, 73, 26)
+    b = jurisdiction(client, admin_headers, "Monitoring Range B", 73, 25, 74, 26)
+    _, officer_a = officer(client, admin_headers, "monitor-a@example.com", [a])
+    _, officer_b = officer(client, admin_headers, "monitor-b@example.com", [b])
+    assert items(client.get("/api/cameras", headers=officer_a)) == []
+    station = {"name": "Range A field camera", "lat": 25.5, "lon": 72.5}
+    assert client.post("/api/cameras", headers=officer_b, json=station).status_code == 403
+    registered = client.post("/api/cameras", headers=officer_a, json=station)
+    assert registered.status_code == 201, registered.text
+    camera = registered.json()
+    assert client.post("/api/cameras", headers=officer_a, json=station).json()["id"] == camera["id"]
+    assert items(client.get("/api/cameras", headers=officer_b)) == []
+
+    def upload(headers):
+        return client.post("/api/detections/upload", headers=headers, data={"camera_code": camera["code"]},
+                           files={"file": ("camera.jpg", photo(), "image/jpeg")})
+
+    assert upload(officer_b).status_code == 400
+
+    def analysis(*args, **kwargs):
+        return {"detections": [{"species": "tiger", "confidence": 0.8, "bbox": [1, 1, 6, 6]}]}
+
+    def failed_risk(*args, **kwargs):
+        raise RuntimeError("Test risk failure")
+
+    uploads_before = set(Path(config.UPLOAD_DIR, "uploads").iterdir())
+    with monkeypatch.context() as failing:
+        failing.setattr(routes_core.ai_detector, "analyze_media", failed_risk)
+        failure = upload(officer_a)
+        assert failure.status_code == 503
+        assert failure.json()["detail"].startswith("Wildlife analysis failed.")
+
+    monkeypatch.setattr(routes_core.ai_detector, "analyze_media", analysis)
+    with monkeypatch.context() as failing:
+        failing.setattr(routes_core, "recalculate_all", failed_risk)
+        assert upload(officer_a).status_code == 503
+
+    with SessionLocal() as db:
+        assert db.scalar(select(CameraUpload.id).where(CameraUpload.camera_id == camera["id"])) is None
+        assert db.scalar(select(Detection.id).where(Detection.camera_id == camera["id"])) is None
+    assert set(Path(config.UPLOAD_DIR, "uploads").iterdir()) == uploads_before
+
+    successful = upload(officer_a)
+    assert successful.status_code == 200, successful.text
+    evidence = successful.json()["analysis"]["original_url"]
+    assert client.get(evidence, headers=officer_b).status_code == 404
+    assert client.get(evidence, headers=admin_headers).content == photo()
+    result = successful.json()["stored"][0]
+    assert not result["is_simulated"]
+    assert result["risk_basis"]
+
+    with SessionLocal.begin() as db:
+        db.add(Camera(code="DEMO-ST-TEST-1", name="Demonstration station", zone="Monitoring Range A",
+                      lat=25.6, lon=72.6))
+    demo = next(item for item in items(client.get("/api/cameras", headers=officer_a)) if item["is_demo"])
+    assert demo["code"] == "DEMO-ST-TEST-1"
+    assert items(client.get("/api/cameras", headers=officer_b)) == []
+    response = client.post("/api/detections/upload", headers=officer_a, data={"camera_code": demo["code"]},
+                           files={"file": ("camera.jpg", photo(), "image/jpeg")})
+    assert response.status_code == 200, response.text
+    row = response.json()["stored"][0]
+    assert row["is_simulated"]
+    for headers in (officer_a, admin_headers):
+        assert row["id"] in {item["id"] for item in items(client.get("/api/detections", headers=headers))}
+    assert row["id"] not in {item["id"] for item in items(client.get("/api/detections", headers=officer_b))}
+    uri = response.json()["analysis"]["original_url"]
+    assert client.get(uri, headers=officer_b).status_code == 404
+    assert client.get(uri, headers=officer_a).content == photo()
+    with SessionLocal() as db:
+        assert db.scalar(select(Alert.id).where(Alert.detection_id == row["id"])) is None

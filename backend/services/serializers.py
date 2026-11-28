@@ -1,20 +1,34 @@
 from __future__ import annotations
 
+import json
 import math
 from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from geospatial.species import species_meta
 
 from sqlalchemy.orm import Session
 
+from backend import config
 from backend.models import Alert, Camera, Detection, Guard, Incident, SightingReport, Track, Village
+from backend.models.entities import is_demo_camera_code
 from backend.services.incident_lifecycle import lifecycle_status
 from backend.services.villages import is_demo_village, village_center
 
 
 def finite_distance(value: float | None) -> float | None:
     return value if value is not None and math.isfinite(value) else None
+
+
+@lru_cache(maxsize=1)
+def _wildlife_photo_credits():
+    source = Path(config.ROOT) / "docs" / "references" / "image_credits.json"
+    if not source.is_file():
+        return {}
+    return {item["key"]: {field: item[field] for field in ("artist", "license", "source")}
+            for item in json.loads(source.read_text(encoding="utf-8"))}
 
 
 def _report_risk(risk: dict | None) -> dict | None:
@@ -61,6 +75,7 @@ def serialize_camera(camera: Camera, *, public: bool = False) -> dict:
         "name": camera.name,
         "zone": camera.zone,
         "status": camera.status,
+        "is_demo": is_demo_camera_code(camera.code),
         "last_seen": iso(camera.last_seen),
         "installed_on": iso(camera.installed_on),
     }
@@ -262,6 +277,9 @@ def serialize_sighting(report: SightingReport, *, public: bool = False) -> dict:
         "is_simulated": report.is_simulated,
     }
     if not public:
+        if report.analysis_status == "representative":
+            credit_key = {"wild_boar": "boar", "sloth_bear": "bear"}.get(report.species, report.species)
+            data["evidence_credit"] = _wildlife_photo_credits().get(credit_key)
         data.update({
             "lat": report.lat, "lon": report.lon, "contact": report.contact,
             "title": report.title, "jurisdiction_id": report.jurisdiction_id,

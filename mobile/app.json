@@ -15,7 +15,8 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#0C2418"
       },
-      "package": "com.forestguardai.app"
+      "package": "com.forestguardai.app",
+      "versionCode": 100
     },
     "web": {
       "bundler": "metro",
@@ -25,7 +26,15 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/sounds/wildlife_warning.wav",
+            "./assets/sounds/wildlife_urgent.wav"
+          ]
+        }
+      ],
       "expo-font",
       [
         "expo-splash-screen",

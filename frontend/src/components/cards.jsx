@@ -58,7 +58,7 @@ export function DetectionTable({ items, onSelect, compact = false, emptyLabel = 
                       <span className="font-mono">#{detection.id}</span>
                       {detection.is_simulated ? (
                         <span className="rounded bg-inset-7 px-1 py-px text-[8.5px] font-semibold uppercase tracking-wider">
-                          {t('station')}
+                          {t(detection.source_type?.startsWith('upload_') ? 'Demonstration upload' : 'station')}
                         </span>
                       ) : (
                         <span className="rounded bg-success-surface-2 px-1 py-px text-[8.5px] font-semibold uppercase tracking-wider text-success-1">
@@ -230,7 +230,7 @@ export function CameraStatusCard({ camera, lastDetection }) {
         </div>
         <div className="absolute bottom-2 left-2.5 font-mono text-[10px] font-semibold text-white">{camera.code}</div>
         <div className="absolute bottom-2 right-2 rounded bg-black/30 px-1.5 py-0.5 text-[7.5px] font-medium uppercase tracking-wider text-white/70">
-          {t('camera station')}
+          {t(camera.is_demo ? 'Demonstration station' : 'camera station')}
         </div>
       </div>
       <div className="p-3">

@@ -1,17 +1,14 @@
 import { useLanguage } from '../i18n'
 import EvidenceImage from '../components/EvidenceImage'
-import { useRef, useState } from 'react'
+import MapView from '../components/MapView'
+import { useEffect, useRef, useState } from 'react'
 import {
-  Aperture,
   CheckCircle2,
   Cpu,
   FileImage,
-  ImagePlus,
   Loader2,
-  Play,
   ScanSearch,
   ShieldCheck,
-  Sparkles,
   UploadCloud,
   Video,
   X,
@@ -26,47 +23,164 @@ import {
   PageHeader,
   SectionTitle,
   SpeciesTag,
-  StatCard,
 } from '../components/ui'
-import { confidencePercent, speciesImage } from '../utils/format'
+import { confidencePercent } from '../utils/format'
+import { useAuth } from '../context/AuthContext'
 
-const STAGES = [
-  'Uploading media…',
-  'Localising animals with YOLO-World…',
-  'Identifying animals with CLIP…',
-  'Scoring risk and storing records…',
-]
+const STATION_LOCATION_LAYERS = { jurisdiction: true }
+
+function StationForm({ onRegistered }) {
+  const { t } = useLanguage()
+  const jurisdictions = useApi('/api/operations/map/jurisdictions')
+  const saving = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [jurisdictionId, setJurisdictionId] = useState('')
+  const [manual, setManual] = useState(false)
+  const [coordinates, setCoordinates] = useState({ lat: '', lon: '' })
+  const areas = jurisdictions.data?.items ?? []
+  const jurisdiction = areas.find(area => String(area.id) === jurisdictionId) ?? areas[0]
+  const lat = Number(coordinates.lat)
+  const lon = Number(coordinates.lon)
+  const hasLatitude = coordinates.lat.trim() !== '' && Number.isFinite(lat) && Math.abs(lat) <= 90
+  const hasLongitude = coordinates.lon.trim() !== '' && Number.isFinite(lon) && Math.abs(lon) <= 180
+  const position = hasLatitude && hasLongitude ? { lat, lon } : null
+
+  async function register(event) {
+    event.preventDefault()
+    if (saving.current || !jurisdiction) return
+    const name = new FormData(event.currentTarget).get('name').trim()
+    if (!name) {
+      setError('Enter a name for the camera station.')
+      return
+    }
+    if (!position) {
+      setError(!manual ? 'Select a station location on the map.'
+        : !hasLatitude ? 'Enter a latitude between −90 and 90.'
+          : 'Enter a longitude between −180 and 180.')
+      return
+    }
+    saving.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      const { data } = await api.post('/api/cameras', {
+        name, ...position, jurisdiction_id: jurisdiction.id,
+      })
+      onRegistered(data.code)
+    } catch (err) {
+      setError(errorMessage(err))
+    } finally {
+      saving.current = false
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={register} noValidate className="mt-3 space-y-3 rounded-xl border border-line-8 p-3">
+      {jurisdictions.loading && !jurisdictions.data && <Loading label={t('Loading jurisdictions…')} height="h-24" />}
+      {jurisdictions.error && <ErrorBox message={jurisdictions.error} onRetry={jurisdictions.reload} />}
+      {jurisdictions.data && !jurisdiction && <p className="text-sm">{t('No map jurisdiction is assigned or available.')}</p>}
+      {jurisdiction && <>
+        <fieldset disabled={busy} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="field-label">{t('Station name')}
+              <input className="field" name="name" required maxLength={120} onChange={() => setError(null)} />
+            </label>
+            <label className="field-label">{t('Jurisdiction')}
+              <select className="field" value={jurisdiction.id} onChange={event => {
+                setJurisdictionId(event.target.value)
+                setCoordinates({ lat: '', lon: '' })
+                setError(null)
+              }}>
+                {areas.map(area => <option key={area.id} value={area.id}>{area.name}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="text-[11px] text-muted-9">{t('Use the actual camera location. Select a point inside the outlined jurisdiction.')}</p>
+          <MapView jurisdiction={jurisdiction} layers={STATION_LOCATION_LAYERS} height="300px" showLegend={false}
+            label={t('Camera station location map')} selectedPosition={position}
+            onSelectPosition={busy ? undefined : point => {
+              setCoordinates({ lat: point.lat.toFixed(7), lon: point.lon.toFixed(7) })
+              setError(null)
+            }} />
+          {position && <p className="font-mono text-xs text-muted-3" aria-live="polite">
+            {t('Selected coordinates · {lat}, {lon}', coordinates)}
+          </p>}
+          <button type="button" className="btn-ghost" aria-expanded={manual} onClick={() => {
+            setManual(!manual)
+            setError(null)
+          }}>{t(manual ? 'Hide manual coordinates' : 'Enter coordinates manually')}</button>
+          {manual && <div className="grid gap-3 sm:grid-cols-2">
+            {[['lat', 'Latitude', 90], ['lon', 'Longitude', 180]].map(([key, label, limit]) => (
+              <label key={key} className="field-label">{t(label)}
+                <input className="field" name={key} inputMode="decimal" type="number" step="any" min={-limit} max={limit}
+                  value={coordinates[key]} onChange={event => {
+                    setCoordinates({ ...coordinates, [key]: event.target.value })
+                    setError(null)
+                  }} />
+              </label>
+            ))}
+          </div>}
+        </fieldset>
+        <button type="submit" className="btn-outline" disabled={busy}>
+          {busy ? t('Registering station…') : t('Register station')}
+        </button>
+      </>}
+      {error && <div role="alert"><ErrorBox message={error} /></div>}
+    </form>
+  )
+}
 
 export default function LiveMonitoring() {
   const { t, dateTime, term } = useLanguage()
+  const { canReview } = useAuth()
   const cameras = useApi('/api/cameras')
   const ai = useApi('/api/ai/status')
   const recent = useApi('/api/detections?page_size=8')
   const fileRef = useRef(null)
+  const uploadInFlight = useRef(false)
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
   const [cameraCode, setCameraCode] = useState('')
+  const [showStationForm, setShowStationForm] = useState(false)
   const [notes, setNotes] = useState('')
   const [dragging, setDragging] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
-  const [stage, setStage] = useState(0)
+  const [sent, setSent] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
 
+  const engine = ai.data
+  const engineReady = engine?.loaded
+  const checkingEngine = ai.loading && !engine
+  const uploadLimit = engine?.upload_limit_mb ?? 25
+  const hasStations = Boolean(cameras.data?.items?.length)
+  const selectedStation = cameras.data?.items?.find((camera) => camera.code === cameraCode)
+  const uploaded = result?.stored || []
+  const isVideo = file?.type.startsWith('video/')
+
+  useEffect(() => {
+    if (!file) return
+    const url = URL.createObjectURL(file)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [file])
+
   const selectFile = (next) => {
-    if (!next) return
+    if (!next || !engineReady || uploadInFlight.current) return
     setError(null)
     setResult(null)
+    if (!next.size || next.size > uploadLimit * 1024 * 1024 || !engine?.allowed_media?.includes(next.type)) {
+      setFile(null)
+      if (fileRef.current) fileRef.current.value = ''
+      setError(!next.size ? 'The uploaded file was empty.' : next.size > uploadLimit * 1024 * 1024
+        ? `File exceeds the ${uploadLimit} MB upload limit.`
+        : 'Upload a JPEG/PNG/WebP image or MP4/MOV/WebM video.')
+      return
+    }
     setFile(next)
-    if (next.type.startsWith('image/')) {
-      const url = URL.createObjectURL(next)
-      setPreview(url)
-    } else {
-      setPreview(null)
-    }
-    if (!cameraCode && cameras.data?.items?.length) {
-      setCameraCode(cameras.data.items[0].code)
-    }
+    if (!cameraCode && cameras.data?.items?.length === 1) setCameraCode(cameras.data.items[0].code)
   }
 
   const onDrop = (event) => {
@@ -84,26 +198,20 @@ export default function LiveMonitoring() {
   }
 
   const analyze = async () => {
-    if (!file) {
-      setError('Choose an image or video first.')
-      return
-    }
+    if (uploadInFlight.current || !engineReady || !file || !selectedStation || result) return
+    uploadInFlight.current = true
     setAnalyzing(true)
     setError(null)
-    setResult(null)
-    setStage(0)
-    const timers = [
-      setTimeout(() => setStage(1), 900),
-      setTimeout(() => setStage(2), 4200),
-      setTimeout(() => setStage(3), 9500),
-    ]
+    setSent(false)
     try {
       const form = new FormData()
       form.append('file', file)
-      if (cameraCode) form.append('camera_code', cameraCode)
+      form.append('camera_code', cameraCode)
       if (notes) form.append('notes', notes)
       const response = await api.post('/api/detections/upload', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        onUploadProgress: ({ progress }) => {
+          if (progress === 1) setSent(true)
+        },
         timeout: 300000,
       })
       setResult(response.data)
@@ -111,15 +219,10 @@ export default function LiveMonitoring() {
     } catch (err) {
       setError(errorMessage(err))
     } finally {
-      timers.forEach(clearTimeout)
+      uploadInFlight.current = false
       setAnalyzing(false)
-      setStage(0)
     }
   }
-
-  const engine = ai.data
-  const engineReady = engine?.loaded
-  const uploaded = result?.stored || []
 
   return (
     <div className="space-y-6">
@@ -128,8 +231,9 @@ export default function LiveMonitoring() {
         title={t('From camera frame to risk signal')}
         description={t('Upload a camera-trap image or short video for real two-stage inference: open-vocabulary localisation followed by zero-shot animal classification.')}
         actions={
-          <Badge tone={engineReady ? 'forest' : engine ? 'warning' : 'neutral'} dot>
-            {engineReady ? t('AI engine ready · {device}', { device: engine.device }) : engine ? t(engine.mode) : t('Checking engine')}
+          <Badge tone={engineReady ? 'forest' : checkingEngine ? 'neutral' : 'warning'} dot>
+            {engineReady ? t('AI engine ready · {device}', { device: engine.device })
+              : t(checkingEngine ? 'Checking engine' : 'Engine unavailable')}
           </Badge>
         }
       />
@@ -138,8 +242,8 @@ export default function LiveMonitoring() {
         <section className="card p-5 xl:col-span-8">
           <SectionTitle
             title={t('Media analyser')}
-            subtitle={t('JPEG, PNG, WebP or a short MP4/MOV clip')}
-            action={<span className="font-mono text-[9.5px] uppercase tracking-wider text-muted-16">{t('max 25 MB')}</span>}
+            subtitle={t('JPEG, PNG, WebP or a short MP4/MOV/WebM clip')}
+            action={<span className="font-mono text-[9.5px] uppercase tracking-wider text-muted-16">{t('max {size} MB', { size: uploadLimit })}</span>}
           />
 
           <div
@@ -155,7 +259,7 @@ export default function LiveMonitoring() {
             {file ? (
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
                 <div className="relative h-28 w-full overflow-hidden rounded-xl border border-control-line-7 bg-inset-4 sm:w-40">
-                  {preview ? (
+                  {preview && !isVideo ? (
                     <img src={preview} alt={t('Selected upload preview')} className="h-full w-full object-cover" />
                   ) : (
                     <div className="flex h-full flex-col items-center justify-center gap-1 text-muted-6">
@@ -170,13 +274,13 @@ export default function LiveMonitoring() {
                     <span className="truncate text-[12.5px] font-semibold text-ink">{file.name}</span>
                   </div>
                   <div className="mt-1 text-[10.5px] text-muted-9">
-                    {(file.size / (1024 * 1024)).toFixed(2)} MB · {file.type || 'unknown type'}
+                    {(file.size / (1024 * 1024)).toFixed(2)} MB · {file.type}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" className="btn-outline !px-3 !py-1.5 !text-[11px]" onClick={() => fileRef.current?.click()}>
+                    <button type="button" className="btn-outline !px-3 !py-1.5 !text-[11px]" disabled={analyzing || !engineReady} onClick={() => fileRef.current?.click()}>
                       {t('Replace')}
                     </button>
-                    <button type="button" className="btn-ghost !px-3 !py-1.5 !text-[11px]" onClick={clearFile}>
+                    <button type="button" className="btn-ghost !px-3 !py-1.5 !text-[11px]" disabled={analyzing} onClick={clearFile}>
                       <X className="h-3 w-3" /> {t('Clear')}
                     </button>
                   </div>
@@ -185,6 +289,7 @@ export default function LiveMonitoring() {
             ) : (
               <button
                 type="button"
+                disabled={!engineReady}
                 onClick={() => fileRef.current?.click()}
                 className="flex w-full flex-col items-center justify-center gap-2 py-6 text-center"
               >
@@ -193,14 +298,15 @@ export default function LiveMonitoring() {
                 </div>
                 <div className="text-[13px] font-semibold text-ink">{t('Drop an image or video, or browse files')}</div>
                 <div className="max-w-sm text-[10.5px] leading-relaxed text-muted-9">
-                  {t('Use a wildlife photo or video footage. The original and an annotated copy are stored locally.')}
+                  {t('Use a wildlife photo or video footage. Uploads and annotations are stored as private evidence.')}
                 </div>
               </button>
             )}
             <input
               ref={fileRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
+              accept={engine?.allowed_media?.join(',')}
+              disabled={analyzing || !engineReady}
               className="hidden"
               onChange={(event) => selectFile(event.target.files?.[0])}
             />
@@ -211,11 +317,15 @@ export default function LiveMonitoring() {
               <label className="field-label" htmlFor="camera">
                 {t('Attribute to station')}
               </label>
-              <select id="camera" className="field" value={cameraCode} onChange={(event) => setCameraCode(event.target.value)}>
-                <option value="">{t('Unassigned')}</option>
+              <select id="camera" className="field" value={cameraCode} disabled={analyzing || !hasStations} onChange={(event) => setCameraCode(event.target.value)}>
+                <option value="">{t('Choose a camera station')}</option>
                 {cameras.data?.items?.map((camera) => (
                   <option key={camera.id} value={camera.code}>
-                    {camera.code} · {camera.name}
+                    {camera.code} · {camera.is_demo
+                      ? t('Demonstration station {number} · {jurisdiction}', {
+                        number: camera.code.split('-').at(-1), jurisdiction: camera.zone,
+                      })
+                      : camera.name}
                   </option>
                 ))}
               </select>
@@ -228,35 +338,52 @@ export default function LiveMonitoring() {
                 id="notes"
                 className="field"
                 value={notes}
+                disabled={analyzing}
                 onChange={(event) => setNotes(event.target.value)}
                 placeholder={t('e.g. Night capture, buffer track')}
               />
             </div>
           </div>
 
+          {selectedStation?.is_demo && <p className="mt-3 text-[11px] text-muted-9">
+            {t('This demonstration station runs real AI. Its results are saved as demonstrations.')}
+          </p>}
+
+          {cameras.data && !hasStations && (
+            <p className="mt-3 text-[11px] text-muted-9">
+              {t(canReview ? 'No camera stations are available. Register a station to analyse media.'
+                : 'No camera stations are available. Ask a range officer to register one.')}
+            </p>
+          )}
+          {canReview && cameras.data && !analyzing && (
+            <>
+              <button type="button" className="btn-ghost mt-2" aria-expanded={showStationForm}
+                onClick={() => setShowStationForm((show) => !show)}>
+                {t(showStationForm ? 'Cancel' : 'Register a camera station')}
+              </button>
+              {showStationForm && <StationForm onRegistered={(code) => {
+                setCameraCode(code)
+                setShowStationForm(false)
+                cameras.reload()
+              }} />}
+            </>
+          )}
+
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-[10px] leading-relaxed text-muted-9">
               {t('Animal labels are only applied above a calibrated confidence floor. Low-confidence crops are recorded as')} <span className="font-semibold">{t('unidentified')}</span>.
             </div>
-            <button type="button" className="btn-primary shrink-0" onClick={analyze} disabled={analyzing || !file}>
+            <button type="button" className="btn-primary shrink-0" onClick={analyze} disabled={analyzing || !file || !engineReady || !selectedStation || Boolean(result) || showStationForm}>
               {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanSearch className="h-4 w-4" />}
-              {analyzing ? 'Analysing…' : t('Run AI analysis')}
+              {analyzing ? t('Analysing…') : t('Run AI analysis')}
             </button>
           </div>
 
           {analyzing && (
-            <div className="mt-4 rounded-xl border border-success-line-3 bg-success-surface-5 p-4">
+            <div role="status" className="mt-4 rounded-xl border border-success-line-3 bg-success-surface-5 p-4">
               <div className="flex items-center gap-2 text-[11.5px] font-semibold text-success-9">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t(STAGES[stage])}
-              </div>
-              <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-success-surface-1">
-                <div
-                  className="h-full rounded-full bg-forest-500 transition-all duration-700"
-                  style={{ width: `${((stage + 1) / STAGES.length) * 100}%` }}
-                />
-              </div>
-              <div className="mt-2 text-[9.5px] text-success-8/70">
-                {t('First analysis can take longer while the local models load.')}
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {t(sent ? 'Analysing media and saving results…' : 'Uploading media…')}
               </div>
             </div>
           )}
@@ -271,7 +398,7 @@ export default function LiveMonitoring() {
         <aside className="space-y-4 xl:col-span-4">
           <section className="card p-5">
             <SectionTitle title={t('Inference engine')} subtitle={t('Actual local model configuration')} />
-            {ai.loading && !engine ? (
+            {checkingEngine ? (
               <Loading label={t('Loading engine status…')} height="h-40" />
             ) : engine ? (
               <div className="mt-3 space-y-2.5">
@@ -282,7 +409,7 @@ export default function LiveMonitoring() {
                 <div className="flex items-center justify-between rounded-lg bg-inset-12 px-3 py-2">
                   <span className="text-[10.5px] text-muted-5">{t('Weights loaded')}</span>
                   <span className="font-mono text-[10.5px] font-semibold text-success-8">
-                    {engine.loaded ? t('yes') : t('on first analysis')}
+                    {engine.loaded ? t('yes') : t('Unavailable')}
                   </span>
                 </div>
                 {engine.device && (
@@ -309,11 +436,11 @@ export default function LiveMonitoring() {
                   </div>
                 )}
                 <div className="rounded-lg bg-forest-900 px-3 py-2.5 text-[9.5px] leading-relaxed text-forest-100/70">
-                  {engine.confidence_note || engine.method}
+                  {t(engine.confidence_note || engine.method)}
                 </div>
               </div>
             ) : (
-              <ErrorBox message={"Engine status unavailable."} onRetry={ai.reload} />
+              <ErrorBox message="Engine status unavailable." onRetry={ai.reload} />
             )}
           </section>
 
@@ -340,7 +467,7 @@ export default function LiveMonitoring() {
                 <ShieldCheck className="h-3 w-3" /> {t('Storage & privacy')}
               </div>
               <p className="mt-2 text-[10.5px] leading-relaxed text-forest-100/70">
-                {t('Uploads stay on the local server. Public community pages never receive exact detection coordinates, camera positions or patrol locations.')}
+                {t('Monitoring evidence, exact detection coordinates and station locations are restricted to authorized accounts.')}
               </p>
             </div>
           </section>
@@ -353,14 +480,16 @@ export default function LiveMonitoring() {
             <div>
               <div className="eyebrow">{t('Analysis complete')}</div>
               <h2 className="mt-1 font-display text-[20px] text-ink">
-                {result.analysis.primary_species || t('No animal above threshold')}
+                {result.analysis.detections?.length
+                  ? term('species', result.analysis.detections[0].species) : t('No animal above threshold')}
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="forest" dot>
                 {result.analysis.elapsed_seconds}{t('s inference')}
               </Badge>
-              <Badge tone="neutral">{result.analysis.media_type}</Badge>
+              <Badge tone="neutral">{t(isVideo ? 'Video' : 'Image')}</Badge>
+              {result.camera?.is_demo && <Badge tone="warning">{t('Demonstration upload')}</Badge>}
               <Badge tone="warning">{t('not a live feed')}</Badge>
             </div>
           </div>
@@ -371,23 +500,28 @@ export default function LiveMonitoring() {
                   <EvidenceImage
                     path={result.analysis.annotated_url}
                     alt={t('Annotated AI analysis result')}
+                    unavailable={<p className="p-4 text-sm">{t('Annotated evidence could not be loaded.')}</p>}
                     className="max-h-[460px] w-full object-contain"
                   />
+                ) : isVideo ? (
+                  <video controls src={preview} className="max-h-[460px] w-full" aria-label={t('Uploaded media')} />
                 ) : (
                   <img
-                    src={preview || speciesImage(result.analysis.primary_species?.toLowerCase() || 'forest')}
+                    src={preview}
                     alt={t('Uploaded media')}
                     className="max-h-[460px] w-full object-contain"
                   />
                 )}
               </div>
               <div className="mt-2 flex items-center justify-between text-[9.5px] text-muted-13">
-                <span>{t('Annotated copy generated by the local pipeline.')}</span>
+                <span>{result.analysis.annotated_url && (isVideo
+                  ? t('Annotated sample · frame {frame}', { frame: result.analysis.annotated_frame })
+                  : t('Annotated copy generated by the local pipeline.'))}</span>
                 <span className="font-mono">{t('stored')} {uploaded.length} {t('record(s)')}</span>
               </div>
               {result.analysis.warnings?.length > 0 && (
                 <div className="mt-2 rounded-lg border border-warning-line-2 bg-warning-surface-3 px-3 py-2 text-[10px] leading-relaxed text-warning-3">
-                  {result.analysis.warnings.join(' ')}
+                  {result.analysis.warnings.map((warning) => t(warning)).join(' ')}
                 </div>
               )}
               {result.analysis.frame_samples?.length > 0 && (
@@ -407,7 +541,7 @@ export default function LiveMonitoring() {
                   result.analysis.detections.map((detection, index) => (
                     <div key={`${detection.species}-${index}`} className="rounded-xl border border-line-8 bg-raised/70 p-3">
                       <div className="flex items-center justify-between">
-                        <SpeciesTag species={detection.species} name={detection.species.replaceAll('_', ' ')} />
+                        <SpeciesTag species={detection.species} />
                         <span className="font-mono text-[10px] font-semibold text-success-8">
                           {confidencePercent(detection.confidence)}
                         </span>
@@ -428,6 +562,7 @@ export default function LiveMonitoring() {
                       </div>
                       <div className="mt-1.5 text-[9px] text-muted-13">
                         {detection.is_full_frame ? t('Full-frame classification fallback') : t('Localised bounding box')}
+                        {isVideo && ` · ${t('Frame {frame} at {seconds} s', { frame: detection.frame_index, seconds: detection.video_seconds })}`}
                       </div>
                     </div>
                   ))
@@ -467,7 +602,7 @@ export default function LiveMonitoring() {
       <section className="card p-5">
         <SectionTitle
           title={t('Camera station registry')}
-          subtitle={t('Illustrative positions and statuses; no live government feed is connected')}
+          subtitle={t('Stations available to your authority account')}
           action={
             cameras.data ? (
               <div className="flex gap-1.5">
@@ -488,7 +623,7 @@ export default function LiveMonitoring() {
           </div>
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-            {cameras.data.items.map((camera) => (
+            {cameras.data?.items?.map((camera) => (
               <CameraStatusCard key={camera.id} camera={camera} lastDetection={camera.last_detection_at} />
             ))}
           </div>

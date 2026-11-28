@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from geospatial.mapping import haversine_km, polygon_ring, distance_to_polygon_km
 
 from backend.models import Detection, Track, Village
+from backend.models.entities import is_demo_camera_code
 
 MAX_GAP_HOURS = 24.0
 MAX_DISTANCE_KM = 7.0
@@ -86,7 +87,8 @@ def _finalise(chain: list[Detection], villages: list[dict]) -> dict | None:
 def infer_tracks(detections: list[Detection], villages: list[dict]) -> list[dict]:
     grouped: dict[str, list[Detection]] = defaultdict(list)
     for det in detections:
-        grouped[det.species].append(det)
+        if not is_demo_camera_code(det.camera_code):
+            grouped[det.species].append(det)
 
     tracks: list[dict] = []
     for species, items in grouped.items():

@@ -24,7 +24,7 @@ const terms = {
   category: { sighting: 'Sighting', conflict: 'Conflict', livestock_depredation: 'Livestock depredation', crop_damage: 'Crop damage',
     property_damage: 'Property damage', human_injury: 'Human injury', human_fatality: 'Human fatality' },
   role: { admin: 'Central administrator', range_officer: 'Range officer', guard: 'Forest guard', central_admin: 'Central administrator' },
-  analysis: { no_photo: 'No photo', queued: 'Queued', processing: 'Processing', completed: 'Completed', unavailable: 'Unavailable', failed: 'Failed' },
+  analysis: { no_photo: 'No photo', queued: 'Queued', processing: 'Processing', completed: 'Completed', unavailable: 'Unavailable', failed: 'Failed', representative: 'Representative photo' },
   notification: { report: 'New report', alert: 'New alert', submitted: 'Report submitted',
     approved: 'Report approved', rejected: 'Report rejected', resolved: 'Incident resolved' },
   direction: { toward_village: 'Toward village', away_from_village: 'Away from village', parallel_or_unclear: 'Parallel / unclear', unknown: 'Unknown' },

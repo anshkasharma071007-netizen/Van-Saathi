@@ -121,7 +121,9 @@ def _profile(citizen: Citizen) -> dict:
     return {"id": citizen.id, "phone": citizen.contact_phone, "name": citizen.name, "email": citizen.login_email or citizen.email,
             "location": saved_location(citizen, approximate=True), "alert_radius_km": citizen.alert_radius_km,
             "saved_alert_location": saved_alert_location(citizen), "push_reports": citizen.push_reports,
-            "push_nearby": citizen.push_nearby, "email_verified": citizen.email_verified_at is not None}
+            "push_nearby": citizen.push_nearby, "push_proximity": citizen.push_proximity,
+            "push_proximity_saved": citizen.push_proximity_saved,
+            "push_proximity_foreground": citizen.push_proximity_foreground, "email_verified": citizen.email_verified_at is not None}
 
 
 def _token_hash(token: str) -> str:
@@ -292,6 +294,7 @@ def remove_saved_location(citizen: Citizen = Depends(onboarded_citizen), db: Ses
     citizen.alert_village = None
     citizen.alert_lat = citizen.alert_lon = citizen.alert_location_label = None
     citizen.push_nearby = False
+    citizen.push_proximity_saved = False
     db.commit()
     return _profile(citizen)
 

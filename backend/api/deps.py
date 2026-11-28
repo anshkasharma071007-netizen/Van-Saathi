@@ -88,7 +88,7 @@ def get_optional_user(
 
 
 def _demo_user_matches(payload, user, db):
-    from backend.services.authority_demo import GREATER_NOIDA_EMAIL, greater_noida_officer
+    from backend.services.authority_demo import DEMO_OFFICERS, GREATER_NOIDA_EMAIL, demo_officer
 
     if user.email == GREATER_NOIDA_EMAIL and config.APP_ENV != "development":
         return False
@@ -96,7 +96,8 @@ def _demo_user_matches(payload, user, db):
         return True
     if user.role != payload.get("role") or user.email != payload.get("authority_demo_email"):
         return False
-    return user.email != GREATER_NOIDA_EMAIL or greater_noida_officer(db) is not None
+    account = next((key for key, (email, _, _) in DEMO_OFFICERS.items() if email == user.email), None)
+    return account is None or demo_officer(db, account) is not None
 
 
 def require_roles(*roles: str) -> Callable:

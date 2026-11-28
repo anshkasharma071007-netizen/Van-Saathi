@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend import config
 from backend.models import Alert, Detection, Guard, Incident, SightingReport, Track, Village
-from backend.models.entities import AuthorityJurisdiction, Jurisdiction
+from backend.models.entities import AuthorityJurisdiction, DEMO_CAMERA_PREFIX, Jurisdiction
 
 
 _postgis_schemas = WeakKeyDictionary()
@@ -25,6 +25,10 @@ def postgis(db: Session):
             raise RuntimeError("PostGIS is required for geographical queries.")
         _postgis_schemas[engine] = schema
     return getattr(func, schema)
+
+
+def geographic_point(spatial, lat, lon):
+    return spatial.geography(spatial.ST_SetSRID(spatial.ST_MakePoint(lon, lat), 4326))
 
 
 def covers(boundary, lat, lon):
@@ -126,8 +130,20 @@ def authority_scope(db, user, model):
         points = select(Detection.id).where(Detection.track_id == Track.id).correlate(Track)
         visible = func.coalesce(authority_scope(db, user, Detection), false())
         return points.exists() & ~points.where(~visible).exists()
-    return position_scope(db, user, model.lat, model.lon,
-                          simulated=Detection.is_simulated if model is Detection else None)
+    if model is Detection:
+        # Demonstration station uploads are labelled simulated, but their
+        # station coordinates route through the ordinary jurisdiction polygons.
+        demo_station = func.coalesce(Detection.camera_code.startswith(DEMO_CAMERA_PREFIX), false())
+        return position_scope(db, user, Detection.lat, Detection.lon,
+                              simulated=Detection.is_simulated & ~demo_station)
+    return position_scope(db, user, model.lat, model.lon)
+
+
+def operational_reports():
+    if config.demo_jurisdictions_allowed():
+        return SightingReport.is_simulated.is_(True)
+    operational = select(Jurisdiction.id).where(Jurisdiction.is_demo.is_(False))
+    return or_(SightingReport.is_simulated.is_(False), SightingReport.jurisdiction_id.in_(operational))
 
 
 def reroute_unassigned(db, *, demo=False):

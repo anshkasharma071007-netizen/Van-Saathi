@@ -8,7 +8,6 @@ import ThemeToggle from '../components/ThemeToggle'
 import { Logo } from '../components/ui'
 import api, { errorMessage } from '../api/client'
 
-const demoOptions = [['range_officer', 'Range Officer']]
 const localPreview = import.meta.env.DEV || ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
 
 export default function Login() {
@@ -45,12 +44,12 @@ export default function Login() {
 
   if (token) return <Navigate to="/" replace />
 
-  const submit = async (event, useDemo = false) => {
+  const submit = async (event, demoAccount) => {
     event.preventDefault()
     setSubmitting(true)
     setError(null)
     try {
-      await login(email.trim(), password, useDemo)
+      await login(email.trim(), password, demoAccount)
       navigate(location.state?.from?.pathname || '/', { replace: true })
     } catch (err) {
       setError(errorMessage(err))
@@ -64,7 +63,7 @@ export default function Login() {
     setDemoAttempt((attempt) => attempt + 1)
   }
   const showDemo = demo.status === 'enabled' || (localPreview && demo.status !== 'disabled')
-  const missingDemoAccount = demoOptions.some(([role]) => !demo.accounts[role])
+  const demoOptions = Object.entries(demo.accounts)
 
   return (
     <div className="grid min-h-dvh bg-sand md:grid-cols-[0.85fr_1fr] lg:grid-cols-[1.08fr_1fr]">
@@ -150,8 +149,8 @@ export default function Login() {
               <section aria-labelledby="demo-heading" className="mt-5 border-t border-control-line-7 pt-3 [@media(max-height:650px)]:mt-3 [@media(max-height:650px)]:pt-2">
                 <h2 id="demo-heading" className="mb-2 text-xs font-medium text-success-8">{t('Use a demo account')}</h2>
                 <div className="grid grid-cols-2 gap-2">
-                  {demoOptions.map(([role, name]) => (
-                    <button key={role} type="button" onClick={(event) => void submit(event, true)} disabled={submitting || !demo.accounts[role]} className="btn-outline px-2 text-xs">
+                  {demoOptions.map(([account, { name }]) => (
+                    <button key={account} type="button" onClick={(event) => void submit(event, account)} disabled={submitting} className="btn-outline px-2 text-xs">
                       {t(name)}
                     </button>
                   ))}
@@ -164,8 +163,8 @@ export default function Login() {
                       <button type="button" onClick={retryDemoAccounts} className="font-semibold text-success-8 underline">{t('retry')}</button>.
                     </p>
                   )}
-                  {demo.status === 'enabled' && missingDemoAccount && (
-                    <p className="mt-2">{t('The Greater Noida Range Officer is unavailable.')}</p>
+                  {demo.status === 'enabled' && !demoOptions.length && (
+                    <p className="mt-2">{t('No demo officers are available.')}</p>
                   )}
                 </div>
               </section>

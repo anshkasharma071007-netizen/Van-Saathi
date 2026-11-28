@@ -2,10 +2,11 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.models import Alert, AlertEvent, Incident, SightingReport, User, utcnow
+from backend import config
+from backend.models import Alert, AlertEvent, Incident, SightingReport, User, Village, utcnow
 from backend.models.entities import CitizenNotification
-from backend.services.alerts import maybe_create_alert
-from backend.services.citizen_push import queue_report
+from backend.services.alerts import maybe_create_alert, public_summary
+from backend.services.citizen_push import queue_nearby, queue_proximity, queue_report
 from backend.services.risk_service import get_settings, score_report_incident
 from geospatial.species import REPORT_ANIMALS, SPECIES_ORDER, normalize_report_animal
 from geospatial.mapping import valid_coordinates
@@ -66,12 +67,13 @@ def report_incident_for_review(report: SightingReport, confirmed_species: str | 
 def notify_citizen(db: Session, report: SightingReport, event: str, at) -> None:
     if report.citizen_id is not None:
         db.add(CitizenNotification(report_id=report.id, citizen_id=report.citizen_id, event=event, created_at=at))
-        queue_report(db, report.citizen_id, report.id, event, at)
+        if not report.is_simulated:
+            queue_report(db, report.citizen_id, report.id, event, at)
 
 
 def review_report(db: Session, report: SightingReport, status: str, note: str | None,
                   confirmed_species: str | None, user: User, *, citizen_note: str | None = None,
-                  risk_level: str | None = None, risk_reason: str | None = None) -> bool:
+                  risk_level: str | None = None, risk_reason: str | None = None, at=None) -> bool:
     if report.status == status:
         return False
     if report.status not in PENDING or report.incident:
@@ -89,7 +91,7 @@ def review_report(db: Session, report: SightingReport, status: str, note: str | 
         raise HTTPException(400, "Enter a rejection reason.")
     if status != "verified" and (confirmed_species is not None or risk_level is not None):
         raise HTTPException(400, "Assess the animal and risk when approving a report.")
-    now = utcnow()
+    now = at or utcnow()
     if status == "verified":
         incident = report_incident_for_review(report, confirmed_species)
         owned = report.citizen_id is not None
@@ -118,18 +120,56 @@ def review_report(db: Session, report: SightingReport, status: str, note: str | 
         incident.report_risk = risk
         incident.severity = risk["level"]
         alert = maybe_create_alert(db, incident, risk, settings, actor=user.name,
-                                   publish_reviewed_report=report.citizen_id is not None)
+                                   publish_reviewed_report=owned, at=now)
         if report.citizen_id is not None and alert is None:
             raise RuntimeError("Approved citizen report has no linked alert.")
-        incident.is_public = alert is not None
+        incident.is_public = alert is not None and (not report.is_simulated or config.demo_jurisdictions_allowed())
     report.review_history = [*(report.review_history or []), {
         "previous_status": report.status, "status": status, "note": note, "reviewer_id": user.id,
         "citizen_note": shared_note or None, "reviewer_name": user.name, "at": now.isoformat() + "Z",
     }]
     report.status = status
+    if status == "verified" and alert is not None:
+        db.flush()
+        queue_nearby(db, alert, incident)
     if status in {"verified", "rejected"}:
         notify_citizen(db, report, "approved" if status == "verified" else "rejected", now)
     return True
+
+
+def escalate_incident(db: Session, incident: Incident, user: User, severity: str, reason: str | None) -> None:
+    levels = {"low": 0, "moderate": 1, "high": 2}
+    if user.role != "admin":
+        raise HTTPException(403, "Only an administrator can escalate an incident.")
+    alert = db.scalar(select(Alert).where(Alert.incident_id == incident.id).with_for_update())
+    if (not incident.verified or incident.status != "verified" or not incident.is_public
+            or not alert or alert.status not in ACTIVE_ALERTS or incident.severity not in levels):
+        raise HTTPException(409, "Only active verified public incidents can be escalated.")
+    if severity == incident.severity:
+        return
+    if levels[severity] < levels[incident.severity]:
+        raise HTTPException(409, "Choose a higher risk level.")
+    reason = (reason or "").strip()
+    if not reason or "\x00" in reason:
+        raise HTTPException(400, "Enter a risk assessment reason.")
+    now = utcnow()
+
+    names = list(db.scalars(select(Village.name).where(Village.id.in_(alert.village_ids or []))))
+    original = incident.report_risk or {}
+    score = max(alert.score, get_settings(db).thresholds[severity])
+    incident.report_risk = {
+        **original, "score": score, "level": severity, "basis": "override", "basis_label": "Manual override",
+        "assessment_method": "override", "assessment_reason": reason, "reason": reason,
+        "assessed_by": user.name, "assessed_by_id": user.id, "assessed_at": now.isoformat() + "Z",
+        "original_assessment": incident.report_risk,
+    }
+    incident.severity = alert.severity = severity
+    alert.score, alert.risk_basis, alert.reason = score, "override", reason
+    alert.priority_rank = {"moderate": 3, "high": 2}[severity]
+    alert.public_summary = public_summary(alert.species, severity, names)
+    db.add(AlertEvent(alert_id=alert.id, kind="escalated", note=reason, actor=user.name, created_at=now))
+    db.flush()
+    queue_proximity(db, alert, incident, now)
 
 
 def close_alert(db: Session, alert: Alert, note: str, actor: str, at) -> None:
@@ -141,7 +181,7 @@ def close_alert(db: Session, alert: Alert, note: str, actor: str, at) -> None:
 
 
 def resolve_incident(db: Session, incident: Incident, user: User, note: str | None,
-                     citizen_note: str | None = None) -> None:
+                     citizen_note: str | None = None, *, at=None) -> None:
     # Both API paths lock the incident before locking its alert.
     report = None
     if incident.report_id is not None:
@@ -157,7 +197,7 @@ def resolve_incident(db: Session, incident: Incident, user: User, note: str | No
     shared_note = (citizen_note or "").strip()
     if "\x00" in note or "\x00" in shared_note:
         raise HTTPException(400, "Remove invalid characters from the resolution notes.")
-    now = utcnow()
+    now = at or utcnow()
     incident.status = "resolved"
     incident.is_public = False
     incident.resolved_at = now

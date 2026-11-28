@@ -19,6 +19,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.database.session import Base
 
+DEMO_CAMERA_PREFIX = "DEMO-ST-"
+
+
+def is_demo_camera_code(code: str | None) -> bool:
+    return bool(code and code.startswith(DEMO_CAMERA_PREFIX))
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -91,6 +97,9 @@ class Citizen(Base):
     alert_location_label: Mapped[str | None] = mapped_column(String(250))
     push_reports: Mapped[bool] = mapped_column(Boolean, server_default=false())
     push_nearby: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    push_proximity: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    push_proximity_foreground: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    push_proximity_saved: Mapped[bool] = mapped_column(Boolean, server_default=false())
     village_id: Mapped[int | None] = mapped_column(ForeignKey("villages.id"))
     lat: Mapped[float | None] = mapped_column(Float)
     lon: Mapped[float | None] = mapped_column(Float)
@@ -141,6 +150,8 @@ class CitizenPushDevice(Base):
     installation: Mapped[str] = mapped_column(String(36), unique=True)
     token: Mapped[str] = mapped_column(String(200), unique=True)
     session_hash: Mapped[str] = mapped_column(ForeignKey("citizen_sessions.token_hash", ondelete="CASCADE"), index=True)
+    channel_version: Mapped[int] = mapped_column(Integer, server_default="0")
+    language: Mapped[str] = mapped_column(String(2), server_default="en")
 
 
 class CitizenPushDelivery(Base):
@@ -394,3 +405,12 @@ class RiskConfiguration(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     settings: Mapped[dict] = mapped_column(JSON)
+
+
+class CitizenProximityWarning(Base):
+    __tablename__ = "citizen_proximity_warnings"
+    __table_args__ = (Index("ix_citizen_proximity_warnings_incident", "incident_id"),)
+
+    citizen_id: Mapped[int] = mapped_column(ForeignKey("citizens.id", ondelete="CASCADE"), primary_key=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("incidents.id", ondelete="CASCADE"), primary_key=True)
+    severity_rank: Mapped[int]

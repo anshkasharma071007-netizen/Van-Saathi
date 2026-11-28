@@ -51,6 +51,7 @@ function AppShell() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="report" options={{ presentation: 'modal' }} />
           <Stack.Screen name="report-detail" />
+          <Stack.Screen name="warning-detail" />
           <Stack.Screen name="all-reports" />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="settings" />

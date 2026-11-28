@@ -234,6 +234,14 @@ The runtime role retains read-only Alembic metadata access. Apply [revision `001
 
 Citizen originals, camera uploads and generated camera annotations are stored under opaque keys. FastAPI checks ownership or jurisdiction on each download and refuses uploads to a public bucket. The analysis worker stages remote inputs in temporary files. Existing local references remain readable on hosts with the original private uploads. Keep the existing private volume for those records until they are copied and verified separately. Leave `MEDIA_STORAGE=local` for filesystem development.
 
+The following command provisions two labeled Live Monitoring demonstration stations in each existing Greater Noida and Mohan – Corbett Range jurisdiction.
+
+```sh
+FOREST_GUARD_DB_MODE=cloud .venv/bin/python -m tools.provision_demo_cameras
+```
+
+The command derives coordinates from the stored PostGIS polygons and reuses existing stations on repeated runs. Uploads at these stations use real inference and are recorded as demonstrations without publishing alerts.
+
 ### Jurisdictions and nearby alerts
 
 In authority **Settings**, add a GeoJSON Polygon or MultiPolygon in longitude/latitude order, create a range officer or forest guard, and select their jurisdictions. Lower priority numbers win overlaps. Identical priorities use the older jurisdiction ID. New reports use the incident GPS location, or the selected report village center. Creating a boundary also routes existing unassigned reports that it covers. Saved assignments stay attached to their reports. Central administrators can open **Reports → Central review queue** for pending reports outside configured boundaries.
@@ -270,3 +278,22 @@ FOREST_GUARD_DB_MODE=local FOREST_GUARD_ENV_FILE=/path/to/ignored/test.env \
 ```
 
 The demo zones span longitude 79.10–79.20 and 79.20–79.30 at latitudes 21.65–21.85. Reports created in this test mode are labeled simulated.
+
+### Mohan–Corbett authority demonstration
+
+The Mohan range covers an approximate area around Mohan village, the Kosi river approaches and nearby Corbett foothills. Refer to the [mapped village](https://www.openstreetmap.org/node/342108491) and the [Wildlife Institute of India corridor account](https://wii.gov.in/uploads/media/pdf/rti/2020-21_Qtr_2_RTI_06_Reply_Manual_Keshav_Kumar_Passi.pdf). The polygon is a demonstration boundary.
+
+Run from the repository root using the private Supabase profile. The fingerprint identifies the project and endpoint without printing the connection string.
+
+```sh
+FOREST_GUARD_DB_MODE=cloud .venv/bin/python -m tools.seed_mohan target
+FOREST_GUARD_DB_MODE=cloud .venv/bin/python -m tools.seed_mohan seed --confirm-target <fingerprint>
+```
+
+The script provisions Vikram Rawat as a range officer and stores the generated password in the ignored, mode-0600 `.forest-guard-local/mohan-officer.password` file. The development-only shortcut requires `APP_ENV=development` and `AUTHORITY_DEMO_ACCOUNTS_ENABLED=true`. Report references begin with `FG-MOHAN-V1-`. The script preserves existing records and returns the current batch counts on each run. Existing batch reports retain their review state and dates. Private, resized representative photos reuse the [credited project images](image-credits.md). No model inference runs on those photos. If storage is temporarily unavailable, rerun the seed to fill missing photos or use `--skip-evidence` for a database-only run. Simulated incidents stay inside the authority application.
+
+```sh
+FOREST_GUARD_DB_MODE=cloud .venv/bin/python -m tools.seed_mohan cleanup --confirm-target <fingerprint>
+```
+
+Cleanup removes the tracked simulation batch, its dependent lifecycle data, unreferenced fictional profiles and unreferenced batch photos. The range and its officer remain available for live routing. Cleanup deletes only the explicitly tracked report reference codes and reserved fictional email addresses.
