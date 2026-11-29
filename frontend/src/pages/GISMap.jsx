@@ -14,7 +14,6 @@ const ANIMALS = [
   ['wild_boar', 'Wild boar'], ['deer', 'Deer'], ['unidentified', 'Unknown'], ['other', 'Other'],
 ]
 const LEVELS = [['high', 'High'], ['moderate', 'Moderate'], ['low', 'Low']]
-const STATUS = { pending: 'Pending review', under_work: 'Active verified', resolved: 'Resolved' }
 const DEFAULT_LAYERS = {
   forest: false, cameras: false, guards: false, tracks: false, incidents: false, alertCoverage: false,
   jurisdiction: true, under_work: true, pending: true, resolved: true, riskZones: false, villages: true, detections: false,
@@ -52,7 +51,7 @@ export default function GISMapPage() {
   const detail = useApi(detection ? `/api/detections/${detection.id}` : null)
   const layerOptions = [
     ['jurisdiction', 'Jurisdiction boundary'],
-    ['under_work', 'Active verified incidents'], ['pending', 'Pending reports'], ['resolved', 'Resolved incidents'],
+    ['under_work', 'Active Incidents'], ['pending', 'Reports Awaiting Review'], ['resolved', 'Resolved Incidents'],
     ...(map.data?.reports.some(item => item.coverage_radius_m) ? [['riskZones', 'Advisory coverage zones']] : []),
     ...(map.data?.villages.length ? [['villages', 'Registered villages']] : []),
     ...(map.data?.detections.length ? [['detections', 'Camera detections']] : []),
@@ -63,7 +62,7 @@ export default function GISMapPage() {
   return <>
     <header className="operations-heading">
       <div>
-        <h1>{t('Jurisdiction map')}</h1>
+        <h1>{t('Incident Map')}</h1>
         {jurisdiction && <p className="mt-1 flex items-center gap-2 text-sm text-muted-3"><MapPin size={15} />{jurisdiction.name}</p>}
       </div>
       <RefreshButton onClick={() => { choices.reload(); map.reload() }} loading={map.loading || choices.loading} label={t('Refresh map')} />
@@ -131,7 +130,7 @@ export default function GISMapPage() {
               <button aria-label={t('Close map details')} onClick={() => setSelection({})}><X size={17} /></button>
             </header>
             <p className="text-sm">{term('species', selected.species, selected.species_name)}</p>
-            <p className="text-sm text-muted-3">{STATUS[selected.status]}</p>
+            <p className="text-sm text-muted-3">{term('report', selected.status)}</p>
             {selected.is_simulated && <p className="text-xs text-muted-3">{t('Simulated report')}</p>}
             {selected.severity && <RiskBadge level={selected.severity} />}
             <p className="text-xs text-muted-3">{t('Reported')} {dateTime(selected.created_at)}</p>

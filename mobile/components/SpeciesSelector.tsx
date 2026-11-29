@@ -52,8 +52,8 @@ export function SpeciesSelector({ catalog, selection, prediction, disabled, onSe
             </View>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
               <InputField label={t('Search animals')} value={query} onChangeText={setQuery} autoCorrect={false} returnKeyType="search" />
-              <Text accessibilityRole="header" style={[typeScale.card, { color: colors.secondaryText }]}>{t('Recognized animals')}</Text>
-              <View accessibilityRole="radiogroup" accessibilityLabel={t('Recognized animals')} style={styles.options}>
+              <Text accessibilityRole="header" style={[typeScale.card, { color: colors.secondaryText }]}>{t('Animals')}</Text>
+              <View accessibilityRole="radiogroup" accessibilityLabel={t('Animals')} style={styles.options}>
                 {matches.map((animal) => (
                   <SelectionRow key={animal.id} label={term('species', animal.id, animal.label)} detail={detectedId === animal.id ? t('AI suggestion') : undefined}
                     selected={selection.id === animal.id} surface onPress={() => choose(animal)} />
@@ -62,7 +62,7 @@ export function SpeciesSelector({ catalog, selection, prediction, disabled, onSe
               {matches.length === 0 && <Text accessibilityLiveRegion="polite" style={[typeScale.body, { color: colors.secondaryText }]}>{t('No matching animals')}</Text>}
               <View accessibilityRole="radiogroup" accessibilityLabel={t('Other options')} style={[styles.other, { borderColor: colors.border }]}>
                 <Text accessibilityRole="header" style={[typeScale.card, { color: colors.secondaryText }]}>{t('Other options')}</Text>
-                <SelectionRow label={t('Unknown')} detail={t('I couldn’t identify the animal')} icon={CircleHelp}
+                <SelectionRow label={t('Unknown animal')} detail={t('I couldn’t identify the animal')} icon={CircleHelp}
                   selected={selection.id === unknownSpecies.id} surface onPress={() => choose(unknownSpecies)} />
                 <SelectionRow label={t('Other')} detail={t('The animal isn’t listed')} icon={Ellipsis}
                   selected={selection.id === otherSpecies.id} surface onPress={() => choose(otherSpecies)} />

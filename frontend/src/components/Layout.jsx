@@ -15,19 +15,19 @@ import './operations.css'
 const SECTIONS = [
   ['Operations', [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/reports', label: 'Reports', icon: ClipboardList },
-    { to: '/map', label: 'Map', icon: Map },
-    { to: '/alerts', label: 'Alerts', icon: Bell },
-    { to: '/sos', label: 'Wildlife SOS', icon: ShieldAlert },
+    { to: '/reports', label: 'Citizen Reports', icon: ClipboardList },
+    { to: '/map', label: 'Incident Map', icon: Map },
+    { to: '/alerts', label: 'Incident Alerts', icon: Bell },
+    { to: '/sos', label: 'Emergency SOS', icon: ShieldAlert },
   ]],
   ['Intelligence', [
-    { to: '/monitoring', label: 'Live Monitoring', icon: Radio },
+    { to: '/monitoring', label: 'Surveillance Monitoring', icon: Radio },
     { to: '/wildlife', label: 'Wildlife Intelligence', icon: PawPrint },
     { to: '/analytics', label: 'Analytics & Reports', icon: BarChart3 },
   ]],
   ['Administration', [
-    { to: '/guard', label: 'Forest Guard Panel', icon: Shield },
-    { to: '/settings', label: 'Settings', icon: Settings },
+    { to: '/guard', label: 'Field Operations', icon: Shield },
+    { to: '/settings', label: 'System Settings', icon: Settings },
   ]],
 ]
 
@@ -41,7 +41,7 @@ function AuthorityNavigation({ close }) {
     {SECTIONS.map(([group, items]) => <div key={group} className="operations-nav-group">
       <div className="operations-nav-label">{t(group)}</div>
       {items.map(({ to, label, icon: Icon, end }) => (
-        <NavLink key={to} to={to} end={end} onClick={close}><Icon size={17} aria-hidden="true" />{t(label)}</NavLink>
+        <NavLink key={to} to={to} end={end} onClick={close}><Icon size={17} aria-hidden="true" /><span>{t(label)}</span></NavLink>
       ))}
     </div>)}
   </nav>
@@ -145,8 +145,9 @@ export default function Layout({ children }) {
     return () => window.removeEventListener('fg-notifications-changed', reload)
   }, [reload])
 
+  const jurisdictions = user?.jurisdictions ?? []
   const coverage = user?.role === 'admin' ? t('Central administration')
-    : user?.jurisdictions?.map(item => item.name).join(', ') || t('No jurisdiction assigned')
+    : jurisdictions.map(item => item.name).join(', ') || t('No jurisdiction assigned')
   const unread = notifications.data?.unread
   return <div className="min-h-screen bg-sand">
     <header className="operations-header">
@@ -179,7 +180,21 @@ export default function Layout({ children }) {
     </header>
     <div className="operations-shell operations-body">
       <aside className={mobileOpen ? 'operations-sidebar is-open' : 'operations-sidebar'}>
-        <p className="operations-coverage" title={coverage}><Map size={16} aria-hidden="true" />{coverage}</p>
+        <div className="operations-coverage" title={coverage}>
+          <Map size={16} aria-hidden="true" />
+          <ul className="min-w-0 space-y-1.5">
+            {user?.role === 'admin' || !jurisdictions.length ? <li>{coverage}</li>
+              : jurisdictions.map(item => {
+                const [name, qualifier] = item.name.split(/ (?=\(approximate development jurisdiction\)$)/i)
+                return <li key={item.id}>
+                  <span className="block break-words">{name}</span>
+                  <small className="block text-xs font-normal text-secondary-9">
+                    {t(qualifier ? 'Approximate development jurisdiction' : item.is_demo ? 'Demo jurisdiction' : 'Assigned jurisdiction')}
+                  </small>
+                </li>
+              })}
+          </ul>
+        </div>
         <AuthorityNavigation close={() => setMobileOpen(false)} />
       </aside>
       <main className="min-w-0">{children}</main>

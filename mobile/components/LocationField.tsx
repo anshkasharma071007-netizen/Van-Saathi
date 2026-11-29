@@ -22,8 +22,14 @@ export function locationInput(value: LocationChoice): LocationInput {
   return value.type === 'gps' ? { lat: value.lat, lon: value.lon, label: value.label } : { village_id: value.village.id };
 }
 
-export function locationName(value: LocationChoice, t: Translate) {
-  return value.type === 'village' ? value.village.name : displayCoordinateLabel(value.label, value, t) ?? t('Selected coordinates');
+export function locationName(value: LocationChoice, t: Translate, compact = false) {
+  if (value.type === 'village') return value.village.name;
+  return displayCoordinateLabel(compact ? localityName(value.label) : value.label, value, t) || t('Selected coordinates');
+}
+
+export function localityName(label: string | undefined) {
+  if (!label || label.startsWith('Map point (')) return label;
+  return label.split(',').map(part => part.trim()).find(part => /\p{L}/u.test(part)) || label;
 }
 
 const methods = [
@@ -160,8 +166,8 @@ export function LocationField({ label, value, onChange, disabled, onLocating }: 
   }
 
   return <View style={{ gap: spacing.sm }}>
-    {value && <Surface style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.softAccent }}>
-      <MapPin size={18} color={colors.accent} /><View style={{ flex: 1 }}><SupportingText>{locationName(value, t)}</SupportingText></View>
+    {value && <Surface style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: colors.softAccent, padding: spacing.md, borderWidth: 0 }}>
+      <MapPin size={18} color={colors.accent} /><View style={{ flex: 1 }}><SupportingText>{locationName(value, t, true)}</SupportingText></View>
     </Surface>}
     <SegmentedControl<Method> label={label} options={methods.map(option => ({ ...option, label: t(option.label) }))} value={method} onChange={changeMethod} disabled={disabled} />
     {method === 'search' && <>

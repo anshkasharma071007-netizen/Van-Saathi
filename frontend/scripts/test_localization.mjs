@@ -16,6 +16,11 @@ test('English is the source fallback and Hindi uses the same interpolation field
 test('standard terms use canonical inputs and legacy advisories preserve original names', () => {
   const { term, advisorySummary, errorText } = languageTools('hi')
   assert.equal(term('report', 'under_work'), 'कार्रवाई जारी')
+  const english = languageTools('en')
+  assert.equal(english.term('report', 'pending'), 'Awaiting Review')
+  assert.equal(english.term('report', 'under_work'), 'In Progress')
+  assert.equal(english.term('report', 'resolved'), 'Resolved')
+  assert.equal(english.term('report', 'rejected'), 'Rejected')
   assert.equal(term('role', 'range_officer'), 'रेंज अधिकारी')
   assert.equal(term('species', 'tiger'), 'बंगाल का बाघ')
   assert.equal(term('risk', 'high'), 'उच्च')

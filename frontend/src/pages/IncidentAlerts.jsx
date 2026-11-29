@@ -183,12 +183,12 @@ export default function IncidentAlerts() {
 
   return <>
     <header className="operations-heading">
-      <h1>{t('Alerts')}</h1>
+      <h1>{t('Incident Alerts')}</h1>
       <RefreshButton onClick={reload} loading={loading} label={t('Refresh incidents')} />
     </header>
     <div className="mb-4 flex flex-wrap items-end gap-3">
       <div className="flex flex-wrap gap-2" aria-label={t('Incident status')}>
-        {Object.entries({ active: 'Active incidents', resolved: 'Resolved history' }).map(([value, label]) =>
+        {Object.entries({ active: 'Active Incidents', resolved: 'Resolved Incidents' }).map(([value, label]) =>
           <button type="button" key={value} aria-pressed={status === value} onClick={() => filter('status', value)}
             className={`rounded-lg px-3 py-2 ${status === value ? 'btn-lime' : 'btn-outline'}`}>{t(label)}</button>)}
       </div>

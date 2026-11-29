@@ -5,7 +5,7 @@ import { Modal, View } from 'react-native';
 import { useCitizen } from '@/citizen-context';
 import { Dropdown, SegmentedControl } from '@/components/Controls';
 import { SupportingText } from '@/components/Feedback';
-import { displayCoordinateLabel, LocationField, locationName } from '@/components/LocationField';
+import { displayCoordinateLabel, LocationField, localityName, locationName } from '@/components/LocationField';
 import { Screen } from '@/components/Screen';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { TextAction } from '@/components/TextAction';
@@ -22,7 +22,10 @@ export function AlertSearchControls({ onChange }: { onChange?: () => void }) {
   const [locationNotice, setLocationNotice] = useState('');
   const [choosing, setChoosing] = useState(false);
   const saved = profile?.savedAlertLocation;
-  const label = alertLocation?.source === 'saved' ? (saved && locationName(saved, t)) : alertLocation && displayCoordinateLabel(alertLocation.label, alertLocation, t);
+  const point = alertLocation?.source === 'saved' ? null : alertLocation;
+  const label = point ? displayCoordinateLabel(point.label, point, t) || t('Selected coordinates') : alertLocation && saved && locationName(saved, t);
+  const shortLabel = point ? displayCoordinateLabel(localityName(point.label), point, t) || label
+    : alertLocation && saved && locationName(saved, t, true);
 
   async function changeRadius(value: AlertRadius) {
     if (value === alertRadius && !notice) return;
@@ -52,17 +55,21 @@ export function AlertSearchControls({ onChange }: { onChange?: () => void }) {
   }
 
   return <View style={{ gap: spacing.sm }}>
-    <Dropdown label={label || t('Choose alert location')} accessibilityLabel={t('Choose alert location')} icon={MapPin}
+    <Dropdown compact label={shortLabel || t('Choose alert location')} accessibilityLabel={shortLabel ? t('Alert location: {location}', { location: shortLabel }) : t('Choose alert location')} icon={MapPin}
       expanded={choosing} disabled={savingLocation} onPress={() => setChoosing(value => !value)} />
     <Modal visible={choosing} animationType="slide" onRequestClose={() => setChoosing(false)}>
       <Screen header={<ScreenHeader title={t('Alert location')} onBack={() => setChoosing(false)} />}>
         <View style={{ gap: spacing.md }}>
+          {label && <SupportingText>{label}</SupportingText>}
           <LocationField label={t('Choose alert location')} value={null} disabled={savingLocation} onChange={(point, method) => {
             if (point.type === 'gps') selectAlertLocation({ ...point, source: method === 'gps' ? 'gps' : 'selected' });
             onChange?.();
             setLocationNotice('');
             setChoosing(false);
           }} />
+          {alertLocation && alertLocation.source !== 'saved' && <TextAction label={t('Save this alert location')}
+            disabled={savingLocation} loading={savingLocation} onPress={() => void saveAlertLocation()} />}
+          {!!locationNotice && <SupportingText error>{errorText(locationNotice)}</SupportingText>}
           {saved && <TextAction label={t('Use saved location')} onPress={() => {
             selectAlertLocation({ source: 'saved' });
             onChange?.();
@@ -71,9 +78,6 @@ export function AlertSearchControls({ onChange }: { onChange?: () => void }) {
         </View>
       </Screen>
     </Modal>
-    {alertLocation && alertLocation.source !== 'saved' && <TextAction label={t('Save this alert location')}
-      disabled={savingLocation} loading={savingLocation} onPress={() => void saveAlertLocation()} />}
-    {!!locationNotice && <SupportingText error>{errorText(locationNotice)}</SupportingText>}
     <SegmentedControl compact label={t('Alert radius')} options={radiusOptions.map(option => ({ ...option, label: t('{distance} km', { distance: option.km }) }))} value={`${alertRadius}`}
       onChange={value => void changeRadius(Number(value) as AlertRadius)} disabled={savingAlertRadius} />
     {!!notice && <SupportingText>{t(notice)}</SupportingText>}

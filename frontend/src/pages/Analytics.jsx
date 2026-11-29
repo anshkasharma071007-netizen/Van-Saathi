@@ -85,8 +85,7 @@ export default function Analytics() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={t('Analytics & reports')}
-        title={t('Evidence you can review, export and defend')}
+        title={t('Analytics & Reports')}
         description={t('Detection trends, animal composition, explainable risk drivers and response performance over a selectable window — with CSV and JSON exports for offline review.')}
         actions={
           <>

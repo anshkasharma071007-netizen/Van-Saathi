@@ -110,8 +110,7 @@ export default function Wildlife() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={t('Wildlife intelligence')}
-        title={t('Animals, signals and inferred movement')}
+        title={t('Wildlife Intelligence')}
         description={t('Detection history, activity by animal and camera-sequence tracking — with explicit confidence and method limitations.')}
         actions={
           <Badge tone="neutral">

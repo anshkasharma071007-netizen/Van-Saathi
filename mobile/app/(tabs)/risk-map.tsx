@@ -83,7 +83,7 @@ export default function RiskMapScreen() {
   const closeSheet = () => { setSelection([]); setShowInfo(false); };
   const heading = alerts ? t('Nearby alerts ({count})', { count: alerts.length }) : t('Nearby alerts');
 
-  return <Screen tab scroll={false} header={<ScreenHeader title={t('Risk map')} action={
+  return <Screen tab scroll={false} compact header={<ScreenHeader title={t('Map')} action={
     <IconAction icon={Info} tone="header" label={t('Map legend and privacy')} onPress={() => setShowInfo(true)} />
   } />}>
     <View style={styles.layout}>
@@ -110,7 +110,7 @@ export default function RiskMapScreen() {
             style={styles.panelHeader}>
             <View style={[styles.handle, { backgroundColor: colors.controlBorder }]} />
             <View style={styles.panelTitle}>
-              <Text accessibilityRole="header" style={[typeScale.card, { color: colors.primaryText }]}>{heading}</Text>
+              <Text accessibilityRole="header" style={[typeScale.card, styles.panelLabel, { color: colors.primaryText }]}>{heading}</Text>
               {expanded ? <ChevronDown size={20} color={colors.accent} /> : <ChevronUp size={20} color={colors.accent} />}
             </View>
           </Pressable>
@@ -130,7 +130,7 @@ export default function RiskMapScreen() {
         <SafeAreaView edges={['left', 'right', 'bottom']} accessibilityViewIsModal
           style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.panelTitle}>
-            <Text accessibilityRole="header" style={[typeScale.section, { color: colors.primaryText }]}>
+            <Text accessibilityRole="header" style={[typeScale.section, styles.panelLabel, { color: colors.primaryText }]}>
               {showInfo ? t('Map legend and privacy') : t('Wildlife warnings')}
             </Text>
             <IconAction icon={X} label={showInfo ? t('Close map information') : t('Close warning details')} onPress={closeSheet} />
@@ -169,12 +169,13 @@ export default function RiskMapScreen() {
 
 const styles = StyleSheet.create({
   layout: { flex: 1, minHeight: 0, gap: spacing.sm },
-  map: { flex: 1, minHeight: 110 },
+  map: { flex: 1, minHeight: 0 },
   mapActions: { position: 'absolute', right: spacing.sm, top: spacing.sm, gap: spacing.sm },
   controlSurface: { padding: 0, borderRadius: radius.input },
-  panel: { maxHeight: '34%', padding: 0, gap: 0, flexShrink: 0 },
+  panel: { maxHeight: '33%', padding: 0, gap: 0, flexShrink: 0 },
   panelHeader: { minHeight: sizing.touch, justifyContent: 'space-evenly', paddingHorizontal: spacing.md },
   panelTitle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  panelLabel: { flex: 1 },
   handle: { alignSelf: 'center', height: 3, width: 30, borderRadius: radius.pill },
   panelScroll: { flexGrow: 0, flexShrink: 1 },
   panelContent: { padding: spacing.sm, gap: spacing.sm },

@@ -24,18 +24,18 @@ export function InputField({ label, hint, prefix, ...props }: TextInputProps & {
   );
 }
 
-export function Dropdown({ label, accessibilityLabel, icon: Icon, onPress, expanded, disabled = false }: {
+export function Dropdown({ label, accessibilityLabel, icon: Icon, onPress, expanded, disabled = false, compact = false }: {
   label: string; accessibilityLabel: string; icon?: LucideIcon; onPress: () => void;
-  expanded: boolean; disabled?: boolean;
+  expanded: boolean; disabled?: boolean; compact?: boolean;
 }) {
   const { colors } = useTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel}
       aria-expanded={expanded} accessibilityState={{ expanded, disabled }} disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.control, { borderColor: expanded ? colors.focus : colors.controlBorder,
+      style={({ pressed }) => [styles.control, compact && styles.tightControl, { borderColor: expanded ? colors.focus : colors.controlBorder,
         backgroundColor: pressed ? colors.successTint : colors.input, opacity: disabled ? 0.6 : 1 }]}>
       {Icon && <Icon size={20} color={colors.accent} />}
-      <Text style={[styles.label, { color: colors.primaryText }]}>{label}</Text>
+      <Text style={[styles.label, { color: colors.primaryText }]} numberOfLines={compact ? 1 : undefined}>{label}</Text>
       <ChevronDown size={18} color={colors.accent} style={expanded && styles.expanded} />
     </Pressable>
   );
@@ -53,7 +53,7 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
   const { width, fontScale } = useWindowDimensions();
   const stack = Math.min(width, sizing.content) / Math.max(fontScale, 1) < 275;
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, stack && (compact ? styles.wrapped : styles.stacked)]}>
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, compact && styles.segmentGroup, stack && (compact ? styles.wrapped : styles.stacked)]}>
       {options.map(({ id, label: name, icon: Icon }) => {
         const selected = value === id;
         return (
@@ -61,9 +61,9 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
             disabled={disabled} onPress={() => onChange(id)}
             style={({ pressed }) => [styles.control, styles.segment, !stack && styles.segmentHorizontal, stack && compact && styles.segmentWrapped,
               compact && styles.compact,
-              { backgroundColor: selected && compact ? colors.primaryAction : selected || pressed ? colors.softAccent : colors.card,
-                borderColor: selected && compact ? colors.primaryAction : selected ? colors.focus : compact ? colors.border : colors.controlBorder, opacity: disabled ? 0.6 : 1 }]}>
-            {Icon && <Icon size={18} color={selected ? colors.accent : colors.secondaryText} />}
+              { backgroundColor: selected && compact ? colors.primaryAction : selected || pressed ? colors.softAccent : compact ? 'transparent' : colors.card,
+                borderColor: selected && compact ? colors.primaryAction : selected ? colors.focus : compact ? 'transparent' : colors.controlBorder, opacity: disabled ? 0.6 : 1 }]}>
+            {Icon && <Icon size={18} color={selected && compact ? colors.onAction : selected ? colors.accent : colors.secondaryText} />}
             <Text style={[typeScale.action, styles.segmentText, { color: selected && compact ? colors.onAction : selected ? colors.accent : colors.primaryText }]}>{name}</Text>
           </Pressable>
         );
@@ -72,13 +72,13 @@ export function SegmentedControl<T extends string>({ label, options, value, onCh
   );
 }
 
-export function NavigationRow({ label, detail, icon: Icon, onPress, disabled = false }: {
-  label: string; detail?: string; icon: LucideIcon; onPress: () => void; disabled?: boolean;
+export function NavigationRow({ label, detail, icon: Icon, onPress, disabled = false, divider = true }: {
+  label: string; detail?: string; icon: LucideIcon; onPress: () => void; disabled?: boolean; divider?: boolean;
 }) {
   const { colors } = useTheme();
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-      style={({ pressed }) => [styles.nav, { borderColor: colors.border, opacity: disabled ? 0.6 : 1, backgroundColor: pressed ? colors.successTint : undefined }]}>
+      style={({ pressed }) => [styles.nav, !divider && styles.noDivider, { borderColor: colors.border, opacity: disabled ? 0.6 : 1, backgroundColor: pressed ? colors.successTint : undefined }]}>
       <Icon size={20} color={colors.accent} />
       <View style={styles.flex}>
         <Text style={[typeScale.action, { color: colors.primaryText }]}>{label}</Text>
@@ -113,19 +113,22 @@ const styles = StyleSheet.create({
   input: { ...typeScale.input, minHeight: sizing.touch, borderRadius: radius.input, borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   prefixedInput: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.input, borderWidth: 1, paddingLeft: spacing.md },
   inputWithPrefix: { flex: 1, borderWidth: 0, backgroundColor: 'transparent', paddingLeft: spacing.sm },
-  multiline: { minHeight: 100, textAlignVertical: 'top' },
+  multiline: { minHeight: 96, textAlignVertical: 'top' },
   control: { minHeight: sizing.touch, borderRadius: radius.input, borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
     flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  tightControl: { paddingVertical: spacing.xs },
   label: { ...typeScale.body, flex: 1 },
   expanded: { transform: [{ rotate: '180deg' }] },
   segments: { flexDirection: 'row', gap: spacing.sm },
   stacked: { flexDirection: 'column' },
   wrapped: { flexWrap: 'wrap' },
-  compact: { borderRadius: radius.pill, paddingVertical: spacing.xs },
+  segmentGroup: { gap: spacing.xs },
+  compact: { borderRadius: radius.input, paddingVertical: spacing.xs, borderWidth: 0 },
   segmentWrapped: { flexBasis: '45%', flexGrow: 1 },
   segment: { justifyContent: 'center', paddingHorizontal: spacing.sm },
   segmentHorizontal: { flex: 1, minWidth: 0 },
   segmentText: { flexShrink: 1, textAlign: 'center' },
   nav: { minHeight: sizing.touch, borderBottomWidth: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, paddingHorizontal: spacing.sm, gap: spacing.sm },
+  noDivider: { borderBottomWidth: 0 },
   selectionSurface: { borderWidth: 1, borderRadius: radius.input, paddingHorizontal: spacing.md },
 });

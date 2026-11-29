@@ -64,7 +64,7 @@ export default function IncidentReports() {
 
   return <>
     <header className="operations-heading">
-      <h1>{t('Reports')}</h1>
+      <h1>{t('Citizen Reports')}</h1>
       <RefreshButton onClick={reload} loading={loading} label={t('Refresh reports')} />
     </header>
     <section className="operations-panel space-y-3 p-4">

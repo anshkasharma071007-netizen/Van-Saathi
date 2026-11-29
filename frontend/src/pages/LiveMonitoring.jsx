@@ -227,9 +227,8 @@ export default function LiveMonitoring() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={t('Field inputs · AI inference')}
-        title={t('From camera frame to risk signal')}
-        description={t('Upload a camera-trap image or short video for real two-stage inference: open-vocabulary localisation followed by zero-shot animal classification.')}
+        title={t('Surveillance Monitoring')}
+        description={t('Analyse camera-trap images and short videos for wildlife detections.')}
         actions={
           <Badge tone={engineReady ? 'forest' : checkingEngine ? 'neutral' : 'warning'} dot>
             {engineReady ? t('AI engine ready · {device}', { device: engine.device })

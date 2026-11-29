@@ -128,8 +128,8 @@ export default function GuardPanel() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={`Field operations · ${guard?.zone || (isDispatch ? t('Range dispatch') : t('Guard board'))}`}
-        title={isDispatch ? t('Dispatch field response') : t('Your task board')}
+        eyebrow={guard?.zone || t(isDispatch ? 'Range dispatch' : 'Guard board')}
+        title={t('Field Operations')}
         description={
           isDispatch
               ? t('Review every open alert across the landscape and dispatch the nearest available guard. All actions are audited on the alert record.')

@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from 'react';
 import { Platform } from 'react-native';
-import { formatTimestamp } from '@/format';
+import { formatRelativeTime, formatTimestamp } from '@/format';
 import {
   localizedAdvisorySummary, localizedAdvisoryTitle, localizedError, termLabel, translator, type Language, type Term,
 } from './translate';
@@ -14,6 +14,7 @@ function languageTools(language: Language) {
     t,
     term: (group: Term, value: string, fallback?: string) => termLabel(t, group, value, fallback),
     errorText: (message?: string | null) => localizedError(t, language, message ?? ''),
+    relativeTime: (value: string) => formatRelativeTime(value, language),
     dateTime: (value: string) => formatTimestamp(value, language),
     advisoryTitle: (title: string | undefined, animal: string) => localizedAdvisoryTitle(t, language, title, animal),
     advisorySummary: (summary?: string) => localizedAdvisorySummary(t, language, summary),

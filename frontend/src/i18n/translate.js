@@ -19,7 +19,7 @@ const terms = {
   },
   risk: { low: 'Low', moderate: 'Moderate', high: 'High', critical: 'Critical' },
   severity: { low: 'Low risk', moderate: 'Moderate risk', high: 'High risk', critical: 'Critical risk' },
-  report: { pending: 'Pending', forwarded: 'Forwarded', verified: 'Verified', under_work: 'Under Work', rejected: 'Rejected', resolved: 'Resolved', closed: 'Closed' },
+  report: { pending: 'Awaiting Review', forwarded: 'Awaiting Review', verified: 'In Progress', under_work: 'In Progress', rejected: 'Rejected', resolved: 'Resolved', closed: 'Closed' },
   alert: { active: 'Active', acknowledged: 'Acknowledged', responding: 'Responding', resolved: 'Resolved', dismissed: 'Dismissed', open: 'Open', closed: 'Closed', verified: 'Verified' },
   category: { sighting: 'Sighting', conflict: 'Conflict', livestock_depredation: 'Livestock depredation', crop_damage: 'Crop damage',
     property_damage: 'Property damage', human_injury: 'Human injury', human_fatality: 'Human fatality' },

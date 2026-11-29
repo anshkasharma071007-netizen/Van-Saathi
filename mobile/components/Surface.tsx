@@ -8,5 +8,5 @@ export function Surface({ children, style }: PropsWithChildren<{ style?: StylePr
 }
 
 const styles = StyleSheet.create({
-  surface: { borderWidth: 1, borderRadius: radius.card, padding: spacing.md, gap: spacing.sm },
+  surface: { borderWidth: 1, borderRadius: radius.card, padding: spacing.lg, gap: spacing.sm },
 });

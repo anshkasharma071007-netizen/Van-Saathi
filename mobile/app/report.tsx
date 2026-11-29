@@ -181,7 +181,7 @@ export default function ReportScreen() {
   if (savedId) return <Screen header={<ScreenHeader title={t('Report saved on this device')} onBack={() => router.dismissTo('/')} />}>
     <View style={styles.form}>
       <Surface>
-        <Feedback title={t(queue.sending === savedId ? 'Sending report…' : saved?.state === 'action' ? 'Action required' : 'Report saved on this device')}
+        <Feedback title={t(queue.sending === savedId ? 'Sending report…' : saved?.state === 'action' ? 'Action required' : 'Saved offline — not yet sent')}
           detail={saved?.state === 'action' ? saved.error : t('Forest Guard will try to deliver this report when the service is reachable.')}
           kind={queue.sending === savedId ? 'loading' : saved?.state === 'action' ? 'error' : 'info'} />
       </Surface>
@@ -194,13 +194,13 @@ export default function ReportScreen() {
     <Screen header={<ScreenHeader title={t('Report a sighting')} back />}>
       <View style={styles.form}>
         <View style={styles.field}>
+          <SectionTitle title={t('Photo (optional)')} />
           {photo ? <PhotoPreview photo={photo} label={t('Selected incident photograph')} onExpand={() => setViewerOpen(true)}
             overlay={result ? { ...result, activeId: activeAnimal?.id } : undefined} /> :
-            <View style={[styles.upload, { backgroundColor: colors.card, borderColor: colors.controlBorder }]}>
-              <Camera size={34} color={colors.accent} strokeWidth={1.7} />
-              <Text style={[typeScale.section, { color: colors.primaryText }]}>{t('Add a photograph')}</Text>
+            <View style={[styles.upload, { backgroundColor: colors.card }]}>
+              <Camera size={24} color={colors.accent} strokeWidth={1.7} />
               <Text style={[typeScale.supporting, styles.centered, { color: colors.secondaryText }]}>
-                {t('Optional. Keep your distance when photographing wildlife.')}
+                {t('Keep your distance when taking a photo.')}
               </Text>
             </View>}
           <View style={styles.actions}>
@@ -209,7 +209,7 @@ export default function ReportScreen() {
                 onPress={() => void choosePhoto('camera')} disabled={submitting || picking} />
             </View>}
             <View style={styles.action}>
-              <SecondaryButton icon={ImageIcon} label={photo ? t('Replace photo') : t('Choose from gallery')}
+              <SecondaryButton icon={ImageIcon} label={photo ? t('Replace photo') : t('Gallery')}
                 onPress={() => void choosePhoto('gallery')} disabled={submitting || picking} />
             </View>
           </View>
@@ -227,12 +227,21 @@ export default function ReportScreen() {
         </View>
         <IdentificationResult state={analysis} catalog={catalog} activeId={activeAnimal?.id} onSelect={setAnimalId} />
         <View style={styles.field}>
-          <SectionTitle title={t('Report description')} />
-          {voiceAvailable && <SegmentedControl label={t('Report description')}
+          <SectionTitle title={t('Animal observed')} />
+          <SpeciesSelector catalog={catalog} selection={species} prediction={activeAnimal} disabled={submitting}
+            onSelect={value => { setSpecies(value); clearError(); }} />
+          {species.id === otherSpecies.id && <InputField label={t('Animal name (optional)')} value={otherName}
+            onChangeText={value => { setOtherName(value); clearError(); }} editable={!submitting} maxLength={80} />}
+        </View>
+        <View style={styles.field}>
+          <SectionTitle title={t('Description')} />
+          {voiceAvailable && <SegmentedControl compact label={t('Description')}
             options={descriptionModes.map(option => ({ ...option, label: t(option.label) }))} value={descriptionMode}
             onChange={mode => { setDescriptionMode(mode); if (mode === 'voice') setVoiceOpened(true); clearError(); }}
             disabled={submitting || voiceBusy} />}
           {!voiceAvailable && <SupportingText>{t('Voice recording requires an updated app.')}</SupportingText>}
+          <InputField label={t(descriptionMode === 'voice' ? 'Title (optional)' : 'Title (required)')} value={title}
+            onChangeText={value => { setTitle(value); clearError(); }} placeholder={t('Briefly describe the sighting')} editable={!submitting} maxLength={120} />
           {descriptionMode === 'write' && <InputField label={t('Additional details (optional)')} value={description}
             onChangeText={value => { setDescription(value); clearError(); }} editable={!submitting}
             multiline maxLength={descriptionBudget} placeholder={t('Describe what you observed')} />}
@@ -242,25 +251,17 @@ export default function ReportScreen() {
             </Suspense>
           </View>}
         </View>
-        <InputField label={t(descriptionMode === 'voice' ? 'Title (optional)' : 'Title (required)')} value={title} onChangeText={value => { setTitle(value); clearError(); }}
-          placeholder={t('Briefly describe the sighting')} editable={!submitting} maxLength={120} />
         <View style={styles.field}>
           <SectionTitle title={t('Incident category (required)')} />
           <SegmentedControl label={t('Incident category')} options={categories.map(option => ({ ...option, label: t(option.label) }))} value={category}
             onChange={value => { setCategory(value); clearError(); }} disabled={submitting} />
         </View>
         <View style={styles.field}>
-          <SectionTitle title={t('Animal observed')} />
-          <SpeciesSelector catalog={catalog} selection={species} prediction={activeAnimal} disabled={submitting}
-            onSelect={value => { setSpecies(value); clearError(); }} />
-          {species.id === otherSpecies.id && <InputField label={t('Animal name (optional)')} value={otherName}
-            onChangeText={value => { setOtherName(value); clearError(); }} editable={!submitting} maxLength={80} />}
-        </View>
-        <View style={styles.field}>
           <SectionTitle title={t('Sighting location (required)')} />
           <LocationField label={t('Sighting location')} value={location} onChange={value => { setLocation(value); clearError(); }}
             onLocating={setLocating} disabled={submitting} />
         </View>
+        {queue.reachability === 'offline' && <SupportingText>{t('Your report will be saved offline and sent when the service is reachable.')}</SupportingText>}
         {!isApiConfigured && <SupportingText>{t('Reporting is unavailable on this device.')}</SupportingText>}
         {!!error && <Feedback title={t('Check your report')} detail={error} kind="error" />}
         {!!progress && <Feedback title={t(progress)} kind="loading" />}
@@ -295,9 +296,9 @@ function Confirmation({ reference }: { reference: string }) {
 }
 
 const styles = StyleSheet.create({
-  form: { gap: spacing.lg },
+  form: { gap: spacing.xl },
   field: { gap: spacing.sm },
-  upload: { minHeight: 140, padding: spacing.lg, gap: spacing.xs, borderStyle: 'dashed', borderWidth: 1,
+  upload: { minHeight: 76, padding: spacing.md, gap: spacing.xs, borderWidth: 0,
     borderRadius: radius.card, alignItems: 'center', justifyContent: 'center' },
   centered: { textAlign: 'center' },
   receipt: { padding: spacing.lg },
