@@ -1,7 +1,7 @@
 import { useLanguage } from '@/i18n';
 import { Tabs } from 'expo-router';
 import { House, Map, UserRound, type LucideIcon } from 'lucide-react-native';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radius, sizing, typeScale, typography, useTheme } from '@/theme';
 
@@ -17,13 +17,14 @@ export default function TabLayout() {
   const { t } = useLanguage();
   const { colors } = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   return (
     <Tabs screenOptions={{
       headerShown: false,
       tabBarActiveTintColor: colors.accent,
       tabBarInactiveTintColor: colors.secondaryText,
       tabBarStyle: {
-        height: 60 + bottom, paddingTop: 3, paddingBottom: 4 + bottom,
+        height: 60 + Math.max(0, fontScale - 1) * typeScale.supporting.lineHeight + bottom, paddingTop: 3, paddingBottom: 4 + bottom,
         backgroundColor: colors.card, borderTopColor: colors.border,
       },
       tabBarLabelPosition: 'below-icon',

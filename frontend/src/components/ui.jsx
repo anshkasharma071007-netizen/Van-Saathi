@@ -94,10 +94,10 @@ export function SpeciesTag({ species, name, color, className = '' }) {
 
 export function PageHeader({ eyebrow, title, description, actions, children }) {
   return (
-    <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
       <div>
         {eyebrow && <div className="eyebrow mb-2">{eyebrow}</div>}
-        <h1 className="font-display text-[30px] leading-[1.1] tracking-[-0.02em] text-ink">{title}</h1>
+        <h1 className="font-display text-[1.75rem] leading-tight tracking-tight text-ink">{title}</h1>
         {description && <p className="mt-2 max-w-2xl text-[13.5px] leading-relaxed text-secondary-11">{description}</p>}
         {children}
       </div>

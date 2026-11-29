@@ -16,7 +16,7 @@ import { canSendProximityTest, getCitizenWarning, openPushEvent, sendProximityTe
   type ProximitySeverity, type PushPreferences } from '@/services/api';
 import { installationId, preparePushChannels, proximityChannel, supportsPush, syncPushDevice } from '@/services/push-device';
 import { readProximityWarning, type ProximityWarning } from '@/services/proximity-warning';
-import { spacing, typeScale, useTheme } from '@/theme';
+import { sizing, spacing, typeScale, useTheme } from '@/theme';
 
 const remoteEnabled = (push: PushPreferences) => push.reports || push.nearby || (push.proximity && push.saved);
 const mapPath = '/(tabs)/risk-map';
@@ -199,7 +199,7 @@ export function PushSettings() {
 
   if (!profile?.emailVerified) return null;
   if (!supportsPush) return <>
-    <SectionTitle title={t('Push notifications')} />
+    <SectionTitle title={t('Device alerts')} />
     <SupportingText>{t('Use the Forest Guard AI Android development build to receive push notifications.')}</SupportingText>
   </>;
 
@@ -273,7 +273,7 @@ export function PushSettings() {
 
   const options: { key: keyof PushPreferences; label: string; description?: string; unavailable?: boolean }[] = [
     { key: 'reports', label: 'Report updates' },
-    { key: 'nearby', label: 'Nearby wildlife warnings',
+    { key: 'nearby', label: 'Nearby wildlife alerts',
       description: t('General warnings use your saved location and {radius} km nearby radius.', { radius: profile.alertRadiusKm }),
       unavailable: !profile.savedAlertLocation },
     { key: 'proximity', label: 'Urgent proximity alerts',
@@ -281,14 +281,14 @@ export function PushSettings() {
     { key: 'saved', label: 'Saved-location monitoring',
       description: t('Receive urgent push alerts near your saved location, even when the app is closed.'),
       unavailable: !profile.savedAlertLocation || !preferences.proximity },
-    { key: 'foreground', label: 'Foreground current-location monitoring',
+    { key: 'foreground', label: 'Current-location monitoring',
       description: t('Use GPS to check for urgent warnings near you while the app is open.'),
       unavailable: !preferences.proximity },
   ];
 
   return <View style={{ gap: spacing.sm }}>
-    <SectionTitle title={t('Push notifications')} />
-    {options.map(({ key, label, description, unavailable }) => <View key={key}>
+    <SectionTitle title={t('Device alerts')} />
+    {options.map(({ key, label, description, unavailable }) => <View key={key} style={[styles.preferenceGroup, { borderColor: colors.border }]}>
       <View style={styles.preference}>
         <Text style={[typeScale.card, styles.label, { color: colors.primaryText }]}>{t(label)}</Text>
         <Switch trackColor={{ false: colors.controlBorder, true: colors.softAccent }} thumbColor={colors.primaryAction}
@@ -311,6 +311,7 @@ export function PushSettings() {
 }
 
 const styles = StyleSheet.create({
-  preference: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  preferenceGroup: { borderBottomWidth: 1, paddingBottom: spacing.sm },
+  preference: { minHeight: sizing.touch, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   label: { flex: 1 },
 });

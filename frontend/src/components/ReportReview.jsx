@@ -451,7 +451,7 @@ export function ReportReview({ report, title, species, onClose, reload, canRevie
         <h1 id="report-title">{title}</h1>
         <div className="report-review-badges">
           {report.is_simulated && <span className="report-review-simulated">{t('Simulated')}</span>}
-          {status === 'pending' ? <span className="report-review-pending">{t('Pending')}</span> : <StatusBadge status={status} />}
+          {status === 'pending' ? <span className="report-review-pending">{term('report', status)}</span> : <StatusBadge status={status} />}
         </div>
       </div>
       <p className="report-review-submitted">{t('Submitted')} <time dateTime={report.created_at}>

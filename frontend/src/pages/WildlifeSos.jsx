@@ -18,7 +18,7 @@ export default function WildlifeSos() {
   const queue = useApi(`/api/sos?offset=${offset}`, { interval: 5000 })
   const detail = useApi(selected ? `/api/sos/${encodeURIComponent(selected)}` : null, { interval: 5000 })
   return <div className="space-y-4">
-    <PageHeader title={t('Wildlife SOS')} actions={<RefreshButton onClick={() => { queue.reload(); detail.reload() }} loading={queue.loading || detail.loading} />} />
+    <PageHeader title={t('Emergency SOS')} actions={<RefreshButton onClick={() => { queue.reload(); detail.reload() }} loading={queue.loading || detail.loading} />} />
     {queue.error && <ErrorBox message={errorText(queue.error)} onRetry={queue.reload} />}
     <section className="space-y-2" aria-label={t('Emergency queue')}>
       {queue.data?.items.map(item => <button key={item.id} type="button" aria-pressed={selected === item.id}

@@ -36,8 +36,8 @@ export default function PendingSubmissions() {
           <SectionTitle title={sos ? t('Wildlife SOS') : item.fields.title} />
           <SupportingText>{dateTime(item.createdAt)}</SupportingText>
           <StatusPill tone={delivered ? 'success' : sos ? 'danger' : 'warning'}
-            label={delivered ? t('Submitted') : sendingNow ? t('Sending…') : item.state === 'action' ? t('Action required')
-              : reachability === 'offline' ? t('Waiting for connection') : t('Saved on this device')} />
+            label={delivered ? t(sos ? 'SOS delivered' : 'Report submitted') : sendingNow ? t('Sending…') : item.state === 'action' ? t('Action required')
+              : t(sos ? 'Not delivered' : 'Saved offline')} />
           {!delivered && sos && <Feedback kind="error" title={t(item.mayHaveSent
             ? 'SOS delivery could not be confirmed' : 'SOS saved — not delivered')}
             detail="Do not rely on an unconfirmed SOS for immediate assistance." />}
@@ -50,7 +50,7 @@ export default function PendingSubmissions() {
           {item.reference && !sos && <TextAction label={t('View report')} onPress={() =>
             router.push({ pathname: '/report-detail', params: { code: item.reference! } })} />}
           {!delivered && !sendingNow && item.state !== 'sending' &&
-            <TextAction label={t('Retry')} onPress={() => void retry(item)} />}
+            <TextAction label={t('Try again')} onPress={() => void retry(item)} />}
           {canRemoveSubmission(item) && <TextAction
             label={t(sos ? 'Cancel pending SOS' : 'Remove saved report')} onPress={() => void cancel(item.id)} />}
         </Surface>;

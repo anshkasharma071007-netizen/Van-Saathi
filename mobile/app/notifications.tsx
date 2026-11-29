@@ -11,7 +11,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { SectionTitle } from '@/components/SectionTitle';
 import { TextAction } from '@/components/TextAction';
 import type { CitizenNotification } from '@/services/api';
-import { radius, spacing, typeScale, useTheme } from '@/theme';
+import { radius, sizing, spacing, typeScale, useTheme } from '@/theme';
 
 const eventIcons = { submitted: FileCheck2, approved: ClipboardCheck, rejected: CircleX, resolved: CircleCheck };
 const groups = ['Today', 'Yesterday', 'Earlier'] as const;
@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
   list: { gap: spacing.md },
   group: { gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
-  item: { borderWidth: 1, borderRadius: radius.input, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  item: { minHeight: sizing.touch, borderBottomWidth: 1, paddingVertical: spacing.sm, paddingHorizontal: spacing.xs, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   icon: { width: 38, height: 38, borderRadius: radius.input, alignItems: 'center', justifyContent: 'center' },
   info: { flex: 1, gap: spacing.xs },
   dot: { width: 8, height: 8, borderRadius: 4 },

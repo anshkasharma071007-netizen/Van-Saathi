@@ -76,7 +76,7 @@ export default function ReportDetail() {
               <MapPin size={16} color={colors.accent} /><View style={{ flex: 1 }}><SupportingText>{location}</SupportingText></View>
             </View>}
           </View>
-          {events.length > 0 && <Surface>
+          {events.length > 0 && <View style={styles.section}>
             <SectionTitle title={t('Report progress')} />
             {events.map(({ event, at }, index) => {
               const Icon = activityIcons[event as keyof typeof activityIcons] ?? FileCheck2;
@@ -94,11 +94,11 @@ export default function ReportDetail() {
                 </View>
               </View>;
             })}
-          </Surface>}
+          </View>}
           {!!report.rejectionReason && <Surface style={{ backgroundColor: colors.dangerTint }}>
             <Field label={t('Rejection reason')} value={report.rejectionReason} />
           </Surface>}
-          <Surface>
+          <View style={styles.section}>
             <SectionTitle title={t('Your observation')} />
             <View style={styles.fields}>
               <Field label={t('Category')} value={term('category', report.category)} />
@@ -106,18 +106,18 @@ export default function ReportDetail() {
               <Field label={t('Location source')} value={source === 'gps' ? t('Selected coordinates') : source === 'village' ? t('Village selection') : undefined} />
             </View>
             <Field label={t('Description')} value={report.description} />
-          </Surface>
-          {analysisLabel && <Surface>
+          </View>
+          {analysisLabel && <View style={styles.section}>
             <SectionTitle title={t('AI photo analysis')} />
             <SupportingText>{t(analysisLabel)}</SupportingText>
             {report.suggestions.length > 0 && <Field label={t('Suggested animals')} value={report.suggestions.map(animal => t(animal)).join(', ')} />}
-          </Surface>}
-          {!!hasResponse && <Surface>
+          </View>}
+          {!!hasResponse && <View style={styles.section}>
             <SectionTitle title={t('Authority findings')} />
             <Field label={t('Confirmed animal')} value={report.confirmedSpecies && t(report.confirmedSpecies)} />
             <Field label={t('Review note')} value={report.reviewNote} />
             <Field label={t('Resolution')} value={report.resolutionNote} />
-          </Surface>}
+          </View>}
         </View>
       )}
     </Screen>
@@ -191,7 +191,8 @@ function IncidentPhoto({ code }: { code: string }) {
 }
 
 const styles = StyleSheet.create({
-  report: { gap: spacing.md },
+  report: { gap: spacing.xl },
+  section: { gap: spacing.sm },
   identity: { gap: spacing.xs },
   badges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   location: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },

@@ -15,8 +15,8 @@ test('report lifecycle labels use the saved canonical values in both languages',
   const en = translator('en');
   const hi = translator('hi');
   assert.deepEqual(['pending', 'under_work', 'rejected', 'resolved'].map(key => hi(reportStatuses[key].label)),
-    ['समीक्षा लंबित', 'कार्रवाई जारी', 'अस्वीकृत', 'समाधान पूर्ण']);
-  assert.equal(en(reportStatuses.under_work.label), 'Under Work');
+    ['समीक्षा बाकी', 'कार्रवाई जारी', 'अस्वीकृत', 'समाधान पूर्ण']);
+  assert.equal(en(reportStatuses.under_work.label), 'In progress');
   assert.equal(hi('Future label for {id}', { id: 'FG-001' }), 'Future label for FG-001');
 });
 

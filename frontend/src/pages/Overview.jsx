@@ -9,10 +9,10 @@ import { useApi } from '../hooks/useApi'
 
 
 const metrics = [
-  ['pending', 'Pending reports', '/reports?status=pending', ClipboardList],
-  ['active', 'Active incidents', '/alerts', ShieldAlert],
-  ['high', 'High risk', '/alerts?risk=high', TriangleAlert],
-  ['resolved', 'Resolved', '/alerts?status=resolved', CheckCircle2],
+  ['pending', 'Reports Awaiting Review', '/reports?status=pending', ClipboardList],
+  ['active', 'Active Incidents', '/alerts', ShieldAlert],
+  ['high', 'High-Risk Incidents', '/alerts?risk=high', TriangleAlert],
+  ['resolved', 'Resolved Incidents', '/alerts?status=resolved', CheckCircle2],
 ]
 
 function Panel({ title, description, link, children }) {
@@ -47,16 +47,16 @@ export default function Overview() {
     {error && <ErrorBox message={error} onRetry={reload} />}
     {!data && loading && <Loading label={t('Loading dashboard…')} height="h-32" />}
     {data && <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {metrics.map(([key, label, link, Icon]) => <Link className="operations-panel block p-4 hover:bg-raised" key={key} to={link}>
-          <span className="flex items-center justify-between gap-2 text-sm font-semibold text-secondary-9">{t(label)}<Icon size={17} aria-hidden="true" /></span>
-          <strong className={`mt-3 block font-display text-4xl leading-tight tabular-nums ${key === 'high' && data.summary[key] ? 'text-danger-2' : 'text-ink'}`}>
+      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+        {metrics.map(([key, label, link, Icon]) => <Link className="operations-panel flex flex-col justify-between p-3 hover:bg-raised sm:p-4" key={key} to={link}>
+          <span className="flex items-center justify-between gap-2 text-sm font-semibold text-secondary-9">{t(label)}<Icon className="shrink-0" size={17} aria-hidden="true" /></span>
+          <strong className={`mt-2 block font-display text-3xl leading-tight tabular-nums ${key === 'high' && data.summary[key] ? 'text-danger-2' : 'text-ink'}`}>
             {data.summary[key]}
           </strong>
         </Link>)}
       </div>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(270px,2fr)]">
-        <Panel title={t('Report and detection activity')} description={t('Daily records over the last 30 days')}>
+        <Panel title={t('Reporting & Detection Activity')} description={t('Daily records over the last 30 days')}>
           {data.daily.some(day => day.reports || day.detections) ? <>
             <p className="mb-2 flex flex-wrap gap-4 text-xs text-muted-3">
               <span><span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--chart-green)]" />{t('Reports')}</span>
@@ -66,23 +66,23 @@ export default function Overview() {
               additionalSeries={{ dataKey: 'detections', name: t('Detections'), color: 'var(--chart-clay)' }} />
           </> : <p className="grid h-[255px] place-items-center rounded-lg border border-dashed border-line-5 text-sm text-muted-3">{t('No reports or detections in this date range.')}</p>}
         </Panel>
-        <Panel title={t('Risk composition')} description={t('Severity of active verified incidents')}>
+        <Panel title={t('Incident Risk Distribution')} description={t('Severity of active verified incidents')}>
           <RiskDonut data={data.risk_distribution} height={205} unit="incidents" />
           {!data.summary.active && <p className="mt-2 text-center text-xs text-muted-3">{t('No active verified incidents.')}</p>}
         </Panel>
-        <Panel title={t('Recent reports')} link="/reports">
+        <Panel title={t('Recent Citizen Reports')} link="/reports">
           {data.recent_reports.length ? <div className="overflow-x-auto"><table className="data-table">
             <thead><tr><th>{t('Report')}</th><th>{t('Status')}</th><th>{t('Risk')}</th><th>{t('Submitted')}</th></tr></thead>
             <tbody>{data.recent_reports.map(report => <tr key={report.id}>
               <td><Link className="operations-link" to={`/reports?report=${report.id}`}>{report.title}</Link>
                 {report.is_simulated && <span className="ml-2 text-xs text-muted-3">{t('Simulated')}</span>}</td>
-              <td><StatusBadge status={report.status} /></td>
+              <td className="whitespace-nowrap"><StatusBadge status={report.status} /></td>
               <td>{report.severity ? <RiskBadge level={report.severity} /> : '—'}</td>
               <td><time dateTime={report.created_at}>{dateTime(report.created_at)}</time></td>
             </tr>)}</tbody>
           </table></div> : <p className="py-3 text-sm text-muted-3">{t('No citizen reports in your coverage.')}</p>}
         </Panel>
-        <Panel title={t('Reported wildlife')} description={t('Citizen reports over the last 30 days')}>
+        <Panel title={t('Reported Species')} description={t('Citizen reports over the last 30 days')}>
           <dl className="divide-y divide-line-6">
             {Object.entries(data.species_distribution || {}).sort((a, b) => b[1] - a[1]).map(([species, count]) =>
               <div key={species} className="flex justify-between gap-3 py-2 text-sm">
@@ -91,7 +91,7 @@ export default function Overview() {
           </dl>
           {!Object.keys(data.species_distribution || {}).length && <p className="text-sm text-muted-3">{t('No wildlife reported in this date range.')}</p>}
         </Panel>
-        <Panel title={t('Priority alerts')} description={t('Open incidents ordered by severity')} link="/alerts">
+        <Panel title={t('Priority Incidents')} description={t('Open incidents ordered by severity')} link="/alerts">
           {data.alerts.length ? <ul className="divide-y divide-line-6">{data.alerts.map(incident => <li key={incident.id}>
             <Link className="operations-item" to={`/alerts?incident=${incident.id}`}>
               <span className="operations-item-title"><strong>{incident.title}</strong>

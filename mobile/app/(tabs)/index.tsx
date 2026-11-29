@@ -90,24 +90,21 @@ export default function HomeScreen() {
   return <Screen tab header={header} refresh={{ onRefresh: () => void refreshHome(), refreshing: pulling }}>
     <View style={styles.home}>
       {profile?.wildlifeSosEnabled && <Pressable accessibilityRole="button" onPress={openSos}
-        style={({ pressed }) => [styles.banner, { backgroundColor: colors.dangerTint, borderColor: colors.clay, opacity: pressed ? 0.85 : 1 }]}>
-        <TriangleAlert size={24} color={colors.clay} />
-        <Text style={[typeScale.section, styles.bannerText, { color: colors.clay }]}>{t('Wildlife SOS')}</Text>
+        style={({ pressed }) => [styles.banner, styles.sos, { backgroundColor: colors.dangerTint, borderColor: colors.clay, opacity: pressed ? 0.85 : 1 }]}>
+        <TriangleAlert size={20} color={colors.clay} />
+        <Text style={[typeScale.card, styles.bannerText, { color: colors.clay }]}>{t('Wildlife SOS')}</Text>
       </Pressable>}
-      <SubmissionQueueSummary />
       <AlertSearchControls onChange={() => setOffset(0)} />
-      {alertLocation && alerts.state.kind === 'loading' && <Surface style={styles.warningLoading}>
-        <Feedback title={t('Checking nearby warnings…')} kind="loading" />
-      </Surface>}
+      {alertLocation && alerts.state.kind === 'loading' && <SupportingText>{t('Checking nearby warnings…')}</SupportingText>}
       {count !== undefined && <Pressable accessibilityRole="button" onPress={openMap}
         style={({ pressed }) => [styles.banner, { backgroundColor: count > 0 ? colors.warningTint : colors.card,
           borderColor: count > 0 ? colors.warning : colors.border, opacity: pressed ? 0.85 : 1 }]}>
-        <TriangleAlert size={25} color={count > 0 ? colors.warningText : colors.mutedText} />
+        <TriangleAlert size={20} color={count > 0 ? colors.warningText : colors.mutedText} />
         <View style={styles.bannerText}>
-          <Text style={[typeScale.section, { color: count > 0 ? colors.warningText : colors.primaryText }]}>
+          <Text style={[typeScale.card, { color: count > 0 ? colors.warningText : colors.primaryText }]}>
             {count > 0 ? t(count === 1 ? '{count} active warning' : '{count} active warnings', { count }) : t('No active warnings')}
           </Text>
-          <SupportingText>{t('Within {radius} km of the selected location', { radius: alertRadius })}</SupportingText>
+          <SupportingText>{t('Within {radius} km of your selected location', { radius: alertRadius })}</SupportingText>
         </View>
         <ArrowRight size={18} color={count > 0 ? colors.warningText : colors.accent} />
       </Pressable>}
@@ -115,12 +112,13 @@ export default function HomeScreen() {
         style={({ pressed }) => [styles.banner, { backgroundColor: colors.primaryAction, opacity: pressed ? 0.85 : 1 }]}>
         <View style={[styles.actionIcon, { backgroundColor: colors.softAccent }]}><Camera size={22} color={colors.accent} /></View>
         <View style={styles.bannerText}>
-          <Text style={[typeScale.section, { color: colors.onAction }]}>{t('Report a sighting')}</Text>
-          <Text style={[typeScale.supporting, { color: colors.onAction }]}>{t('Photo, location and details')}</Text>
+          <Text style={[typeScale.card, { color: colors.onAction }]}>{t('Report a sighting')}</Text>
+          <Text style={[typeScale.supporting, { color: colors.onAction }]}>{t('Photo, voice or written details')}</Text>
         </View>
         <ArrowRight size={20} color={colors.onAction} />
       </Pressable>
       <View style={styles.section}>
+        <SubmissionQueueSummary />
         <SectionTitle title={t('My reports')} trailing={<TextAction label={t('View all')} onPress={() => router.push('/all-reports')} />} />
         {reports.state.kind === 'loading' && <Feedback title={t('Loading reports…')} kind="loading" />}
         {'message' in reports.state && <Feedback title={t('Could not load reports')} detail={reports.state.message} kind="error" retry={reports.reload} />}
@@ -155,8 +153,8 @@ export default function HomeScreen() {
         </View>
         {showActive && activeReports.map(report => <ReportRow key={report.reference_code} report={report} />)}
       </View>}
-      <Surface style={{ backgroundColor: colors.softAccent }}>
-        <View style={styles.tipTitle}><Leaf size={19} color={colors.accent} /><SectionTitle title={t('Wildlife safety tip')} /></View>
+      <Surface style={{ backgroundColor: colors.softAccent, borderWidth: 0, gap: spacing.xs }}>
+        <View style={styles.tipTitle}><Leaf size={19} color={colors.accent} /><Text style={[typeScale.card, { color: colors.primaryText }]}>{t('Wildlife safety tip')}</Text></View>
         <SupportingText>{t('Give wildlife room to move. Keep your distance and leave its escape route clear.')}</SupportingText>
         <TextAction label={t('Safety guidelines')} onPress={() => router.push('/guidelines')} />
       </Surface>
@@ -166,12 +164,12 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   home: { gap: spacing.md },
-  section: { gap: spacing.xs },
-  banner: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 72, padding: spacing.md, borderRadius: radius.card, borderWidth: 1, borderColor: 'transparent' },
+  section: { gap: spacing.xs, marginTop: spacing.md },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.card, borderWidth: 1, borderColor: 'transparent' },
   bannerText: { flex: 1, minWidth: 0 },
-  warningLoading: { minHeight: 72, justifyContent: 'center' },
-  actionIcon: { width: sizing.touch, height: sizing.touch, borderRadius: radius.input, alignItems: 'center', justifyContent: 'center' },
-  controls: { flexDirection: 'row', alignItems: 'center' },
+  sos: { minHeight: sizing.touch },
+  actionIcon: { width: 36, height: 36, borderRadius: radius.input, alignItems: 'center', justifyContent: 'center' },
+  controls: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   activeAction: { alignItems: 'flex-start' },
   pagination: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   badge: { position: 'absolute', top: 2, right: 0, borderRadius: radius.pill, paddingHorizontal: spacing.xs, minWidth: 18 },

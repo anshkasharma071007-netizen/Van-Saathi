@@ -11,6 +11,7 @@ import { Screen } from '@/components/Screen';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { NavigationRow } from '@/components/Controls';
 import { Surface } from '@/components/Surface';
+import { WildlifeSosSettings } from '@/components/WildlifeSosSettings';
 
 export default function ProfileSettings() {
   const { section } = useLocalSearchParams<{ section?: string }>();
@@ -19,9 +20,13 @@ export default function ProfileSettings() {
 
   if (section === 'personal' || section === 'location') return <CitizenProfileForm key={section} section={section} />;
 
-  if (section === 'notifications') return <Screen header={<ScreenHeader title={t('Notification preferences')} back />}>
+  if (section === 'sos') return <Screen header={<ScreenHeader title={t('Wildlife SOS')} back />}>
+    <WildlifeSosSettings />
+  </Screen>;
+
+  if (section === 'notifications') return <Screen header={<ScreenHeader title={t('Notifications')} back />}>
     <Surface>
-      <NavigationRow label={t('In-app report updates')} detail={t('Open your notification inbox')} icon={Bell} onPress={() => router.push('/notifications')} />
+      <NavigationRow label={t('Notification inbox')} icon={Bell} onPress={() => router.push('/notifications')} />
       {Platform.OS === 'android' && profile?.emailVerified ? <PushSettings />
         : <SupportingText>{t('Push preferences are available in the Android app for verified email accounts.')}</SupportingText>}
     </Surface>

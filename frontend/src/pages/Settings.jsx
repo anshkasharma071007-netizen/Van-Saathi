@@ -54,7 +54,7 @@ export default function Settings() {
   }
 
   return <>
-    <header className="operations-heading"><h1>{t('Settings')}</h1></header>
+    <header className="operations-heading"><h1>{t('System Settings')}</h1></header>
     <div className="grid items-start gap-4 lg:grid-cols-2">
       <div className="space-y-5">
         <section className="operations-panel space-y-3 p-4">

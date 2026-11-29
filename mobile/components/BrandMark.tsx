@@ -14,7 +14,7 @@ export function BrandMark({ onHeader = false }: { onHeader?: boolean }) {
       <Image
         source={require('../assets/images/forest-guard-wordmark.png')}
         resizeMode="contain"
-        style={styles.image}
+        style={[styles.image, onHeader && styles.headerImage]}
       />
     </View>
   );
@@ -22,6 +22,7 @@ export function BrandMark({ onHeader = false }: { onHeader?: boolean }) {
 
 const styles = StyleSheet.create({
   mark: { flexShrink: 1, borderRadius: radius.input },
-  brandSurface: { backgroundColor: palette.light.card, paddingHorizontal: 8 },
+  brandSurface: { backgroundColor: palette.light.card, paddingHorizontal: 4 },
   image: { width: 154, maxWidth: '100%', height: sizing.brandMark },
+  headerImage: { width: 140, height: 36 },
 });

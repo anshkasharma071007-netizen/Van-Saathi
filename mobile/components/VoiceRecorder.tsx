@@ -4,7 +4,7 @@ import {
   useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState, type RecordingStatus,
 } from 'expo-audio';
 import { useIsFocused } from 'expo-router';
-import { Mic, Pause, Play, Square, Trash2 } from 'lucide-react-native';
+import { Mic, Pause, Play, Square } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, View } from 'react-native';
 import { useLanguage } from '@/i18n';
@@ -238,7 +238,7 @@ export default function VoiceRecorder({ onChange, onBusy, disabled, visible }: {
           {playback.error && <SupportingText error>{t('Could not play the voice recording.')}</SupportingText>}
           <SecondaryButton label={t(playback.playing ? 'Pause preview' : 'Play preview')} icon={playback.playing ? Pause : Play}
             onPress={() => void togglePlayback()} disabled={disabled || !playback.isLoaded} />
-          <SecondaryButton label={t('Delete recording')} icon={Trash2} onPress={remove} disabled={disabled} />
+          <TextAction label={t('Delete recording')} onPress={remove} disabled={disabled} />
         </>}
         <PrimaryButton label={t(recording ? 'Record again' : 'Start recording')} icon={Mic}
           onPress={() => void start()} disabled={disabled} />

@@ -64,8 +64,8 @@ export function useTheme(): { colors: Theme; isDark: boolean } {
 }
 
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
-export const radius = { input: 12, card: 16, pill: 999 };
-export const sizing = { touch: 48, button: 52, icon: 22, brandMark: 42, content: 680 };
+export const radius = { input: 8, card: 12, pill: 999 };
+export const sizing = { touch: 48, button: 50, icon: 22, brandMark: 42, content: 680 };
 
 const font = (family: string) => Platform.OS === 'web'
   ? `"${family}", "Noto Sans Devanagari", system-ui, sans-serif` : family;
@@ -77,13 +77,13 @@ export const typography = {
   mono: Platform.select({ web: 'monospace', ios: 'Menlo', default: 'monospace' }),
 };
 export const typeScale = {
-  screen: { fontFamily: typography.heading, fontSize: 26, lineHeight: 33 },
+  screen: { fontFamily: typography.heading, fontSize: 25, lineHeight: 34 },
   header: { fontFamily: typography.heading, fontSize: 21, lineHeight: 28 },
-  section: { fontFamily: typography.heading, fontSize: 19, lineHeight: 25 },
+  section: { fontFamily: typography.heading, fontSize: 20, lineHeight: 28 },
   card: { fontFamily: typography.heading, fontSize: 16, lineHeight: 22 },
   body: { fontFamily: typography.body, fontSize: 15, lineHeight: 22 },
-  supporting: { fontFamily: typography.body, fontSize: 13, lineHeight: 19 },
-  action: { fontFamily: typography.strong, fontSize: 14, lineHeight: 20 },
+  supporting: { fontFamily: typography.body, fontSize: 13, lineHeight: 20 },
+  action: { fontFamily: typography.strong, fontSize: 14, lineHeight: 22 },
   input: { fontFamily: typography.body, fontSize: 16, lineHeight: 22 },
 } as const;
 

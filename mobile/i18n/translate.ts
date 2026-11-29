@@ -14,7 +14,7 @@ export function translator(language: Language): Translate {
 const species: Readonly<Record<string, string>> = {
   tiger: 'Bengal tiger', leopard: 'Indian leopard', elephant: 'Asian elephant',
   sloth_bear: 'Sloth bear', wild_boar: 'Wild boar', deer: 'Chital (spotted deer)',
-  unidentified: 'Unknown', other: 'Other', monkey: 'Monkey', snake: 'Snake',
+  unidentified: 'Unknown animal', other: 'Other', monkey: 'Monkey', snake: 'Snake',
 };
 const risk: Readonly<Record<string, string>> = {
   low: 'Low risk', moderate: 'Moderate risk', high: 'High risk', critical: 'Critical risk',

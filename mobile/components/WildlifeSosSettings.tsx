@@ -9,7 +9,6 @@ import { sosTile } from '@/services/wildlife-sos';
 import { InputField } from './Controls';
 import { SupportingText, StatusPill } from './Feedback';
 import { PrimaryButton, SecondaryButton } from './PrimaryButton';
-import { SectionTitle } from './SectionTitle';
 import { Surface } from './Surface';
 import { useWildlifeSos } from './WildlifeSos';
 
@@ -65,10 +64,9 @@ export function WildlifeSosSettings() {
   }
 
   return <Surface>
-    <SectionTitle title={t('Emergency SOS')} />
     <StatusPill label={t(enabled ? 'Wildlife SOS enabled' : 'Wildlife SOS disabled')} tone={enabled ? 'success' : 'neutral'} />
     <SupportingText>{t('Wildlife SOS shares your current location and this number with forest officers.')}</SupportingText>
-    <InputField label={t('Emergency callback number')} value={phone} onChangeText={setPhone}
+    <InputField label={t('Your phone number')} value={phone} onChangeText={setPhone}
       keyboardType="phone-pad" autoComplete="tel" maxLength={40} />
     <PrimaryButton icon={ShieldAlert} label={t(enabled ? 'Save callback number' : 'Enable Wildlife SOS')}
       onPress={() => void save(true)} loading={busy} />
@@ -82,7 +80,7 @@ export function WildlifeSosSettings() {
         </> : <SupportingText>{t('The Quick Settings tile requires a new Android build. Use the in-app SOS button on this build.')}</SupportingText>}
       </>}
       {tileMessage && <SupportingText>{t(tileMessage)}</SupportingText>}
-      <SecondaryButton icon={ShieldAlert} label={t('Wildlife SOS')} onPress={openSos} />
+      <SecondaryButton icon={ShieldAlert} label={t('Activate Wildlife SOS')} onPress={openSos} />
       <SecondaryButton label={t('Disable Wildlife SOS')} disabled={busy} onPress={() => void save(false)} />
     </>}
   </Surface>;

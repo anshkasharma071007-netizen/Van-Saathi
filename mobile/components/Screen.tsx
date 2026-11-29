@@ -4,8 +4,8 @@ import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { sizing, spacing, useTheme } from '../theme';
 
-export function Screen({ children, tab = false, header, scroll = true, refresh }: PropsWithChildren<{
-  tab?: boolean; header?: ReactNode; scroll?: boolean; refresh?: { onRefresh: () => void; refreshing: boolean };
+export function Screen({ children, tab = false, header, scroll = true, refresh, compact = false }: PropsWithChildren<{
+  tab?: boolean; header?: ReactNode; compact?: boolean; scroll?: boolean; refresh?: { onRefresh: () => void; refreshing: boolean };
 }>) {
   const { colors, isDark } = useTheme();
   return (
@@ -23,7 +23,7 @@ export function Screen({ children, tab = false, header, scroll = true, refresh }
               ? <RefreshControl {...refresh} tintColor={colors.accent} colors={[colors.accent]} /> : undefined}>
             {children}
           </ScrollView>
-        </KeyboardAvoidingView> : <View style={[styles.content, styles.flex]}>{children}</View>}
+        </KeyboardAvoidingView> : <View style={[styles.content, styles.flex, compact && styles.compact]}>{children}</View>}
       </SafeAreaView>
     </View>
   );
@@ -32,6 +32,7 @@ export function Screen({ children, tab = false, header, scroll = true, refresh }
 const width = { width: '100%' as const, maxWidth: sizing.content, alignSelf: 'center' as const };
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  header: { ...width, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  header: { ...width, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
   content: { ...width, flexGrow: 1, padding: spacing.lg },
+  compact: { paddingVertical: spacing.sm },
 });
